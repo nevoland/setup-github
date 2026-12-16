@@ -188,8 +188,6 @@ Each pull request merged into `main`, or into a maintenance branch such as `1.x`
 - The "Check release" workflow checks the title and release notes of each pull request, and shows in its summary whether merging releases a major, minor or patch version. The "Publish release" workflow releases on each push.
 - Each release bumps the highest `vX.Y.Z` tag reachable from its commit. Once `npm run setup:github` has run, only admins and the `<owner>-bot` app can create, move or delete `v*` tags, so "Publish release" creates them with the app's token.
 
-The schema addresses point to the major version, `setup-github@1`: its first release has to be a major one, such as `feat!: Release setup-github`.
-
 The [package.json](./package.json) stays at version `0.0.0` and flagged `private`. The workflow sets the version and removes the `private` flag at release time only, so the package is never mistakenly published by hand. To enable releases, once per repository:
 
 - Set the `PACKAGE_REGISTRY` repository variable to `https://registry.npmjs.org`.
