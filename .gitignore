@@ -4,9 +4,8 @@ logs
 npm-debug.log*
 node_modules
 dist
-/public
-vite
 *.local
+/coverage
 
 # Editor directories and files
 .nova

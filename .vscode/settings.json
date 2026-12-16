@@ -4,15 +4,6 @@
   "editor.codeActionsOnSave": {
     "source.fixAll.oxc": "explicit"
   },
-  "css.validate": false,
-  "less.validate": false,
-  "scss.validate": false,
-  "[css]": {
-      "editor.defaultFormatter": "oxc.oxc-vscode"
-  },
-  "files.associations": {
-    "*.env": "properties"
-  },
   "vitest.commandLine": "npx vitest --update",
   "typescript.tsserver.experimental.enableProjectDiagnostics": true,
   "typescript.tsdk": "node_modules/typescript/lib",

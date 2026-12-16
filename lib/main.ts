@@ -1,3 +1,3 @@
-export type * from "./types";
+export type * from "./types.ts";
 
-export * from "./tools.js";
+export * from "./tools.ts";

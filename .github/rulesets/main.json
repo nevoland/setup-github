@@ -1,4 +1,5 @@
 {
+  "$schema": "https://cdn.jsdelivr.net/npm/setup-github@1/schemas/ruleset.json",
   "name": "main",
   "target": "branch",
   "enforcement": "active",
@@ -22,11 +23,13 @@
         "do_not_enforce_on_create": true,
         "required_status_checks": [
           { "context": "Lint and unit tests", "integration_id": 15368 },
-          { "context": "Artifact", "integration_id": 15368 },
           { "context": "Title and release notes", "integration_id": 15368 }
         ],
         "strict_required_status_checks_policy": false
       }
-    }
+    },
+    { "type": "non_fast_forward" },
+    { "type": "creation" },
+    { "type": "deletion" }
   ]
 }

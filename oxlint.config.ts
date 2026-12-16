@@ -5,7 +5,6 @@ export default defineConfig({
     correctness: "error",
   },
   env: {
-    browser: true,
     node: true,
   },
   overrides: [
@@ -19,7 +18,7 @@ export default defineConfig({
       },
     },
   ],
-  plugins: ["typescript", "unicorn", "oxc", "import", "react"],
+  plugins: ["typescript", "unicorn", "oxc", "import"],
   rules: {
     "arrow-body-style": ["error", "as-needed"],
     curly: "error",
@@ -62,14 +61,6 @@ export default defineConfig({
     "object-shorthand": ["error", "properties"],
     "prefer-arrow-callback": ["error", { allowNamedFunctions: true }],
     "prefer-const": "error",
-    "react/jsx-boolean-value": "error",
-    "react/jsx-curly-brace-presence": [
-      "error",
-      { children: "ignore", props: "never" },
-    ],
-    "react/jsx-key": "off",
-    "react/use-memo": "off",
-    "react-hooks/exhaustive-deps": "off",
     "sort-imports": [
       "error",
       {

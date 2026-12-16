@@ -1,0 +1,12 @@
+import { expect, test } from "vitest";
+
+import { helpText } from "./helpText.ts";
+
+test("points to the schemas of the installed major version", () => {
+  expect(helpText("2.3.1")).toContain(
+    "https://cdn.jsdelivr.net/npm/setup-github@2/schemas/ruleset.json",
+  );
+  expect(helpText("0.0.0")).toContain(
+    "https://cdn.jsdelivr.net/npm/setup-github@latest/schemas/bot.json",
+  );
+});

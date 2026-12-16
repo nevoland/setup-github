@@ -1,24 +1,17 @@
 {
   "compilerOptions": {
-    "target": "es2020",
-    "useDefineForClassFields": true,
-    "module": "preserve",
-    "lib": ["es2020", "DOM", "DOM.Iterable"],
+    "target": "es2024",
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
     "types": ["node"],
     "skipLibCheck": true,
     "noErrorTruncation": true,
 
     "erasableSyntaxOnly": true,
     "moduleDetection": "force",
-    "moduleResolution": "Bundler",
     "allowImportingTsExtensions": true,
-    "resolveJsonModule": true,
     "isolatedModules": true,
     "noEmit": true,
-    "jsx": "preserve",
-    "jsxImportSource": "preact",
-    "jsxFactory": "h",
-    "jsxFragmentFactory": "Fragment",
 
     "strict": true,
     "noUnusedLocals": true,
@@ -27,6 +20,5 @@
     "noFallthroughCasesInSwitch": true,
     "verbatimModuleSyntax": true
   },
-  "include": ["src", "lib", "scripts"],
-  "references": [{ "path": "./tsconfig.node.json" }]
+  "include": ["lib", "scripts", "test", "*.ts"]
 }

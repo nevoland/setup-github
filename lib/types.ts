@@ -1,10 +1,153 @@
-export type Any =
-  | boolean
-  | string
-  | number
-  | object
-  | symbol
-  | null
-  | undefined
-  | Array<any>
-  | ((...args: any[]) => any);
+/**
+ * A bypass actor of a ruleset file: GitHub's format, or a bot named by its file in `.github/bots`, such as `{ "actor_type": "Integration", "bot": "bot", "bypass_mode": "exempt" }`.
+ */
+export interface BypassActor {
+  actor_id?: number | null;
+  actor_type?: string;
+  bot?: string;
+  bypass_mode?: string;
+}
+
+/**
+ * The content of a ruleset file: the request body of GitHub's endpoint that creates a repository ruleset, whose bypass actors may name bots.
+ */
+export interface Ruleset {
+  [name: string]: unknown;
+  bypass_actors?: BypassActor[];
+  name: string;
+}
+
+export interface RulesetFile {
+  path: string;
+  ruleset: Ruleset;
+}
+
+/**
+ * A ruleset as GitHub lists it.
+ */
+export interface RulesetSummary {
+  id: number;
+  name: string;
+  source_type?: string;
+}
+
+/**
+ * The content of a bot file: a GitHub App manifest, whose strings may hold the `{owner}` placeholder.
+ */
+export interface BotManifest {
+  [name: string]: unknown;
+  name: string;
+}
+
+export interface BotFile {
+  manifest: BotManifest;
+  /**
+   * File name without its extension, such as `bot` for `.github/bots/bot.json`.
+   */
+  name: string;
+  path: string;
+}
+
+/**
+ * The content of `.github/repository-settings.json`: each key holds the request body of a GitHub endpoint.
+ */
+export interface RepositorySettings {
+  automated_security_fixes?: boolean;
+  pages?: Record<string, unknown>;
+  repository?: Record<string, unknown>;
+  vulnerability_alerts?: boolean;
+  workflow_permissions?: Record<string, unknown>;
+}
+
+export interface Setup {
+  botList: BotFile[];
+  directory: string;
+  repositorySettings?: RepositorySettings;
+  rulesetList: RulesetFile[];
+}
+
+export interface Context {
+  apiUrl: string;
+  /**
+   * The repository to sync, as `owner/name`.
+   */
+  repository: string;
+  serverUrl: string;
+  token: string;
+}
+
+export interface Target {
+  fullName: string;
+  isOrganization: boolean;
+  owner: string;
+}
+
+/**
+ * A GitHub App found on GitHub. Its identifier is unknown when only its client identifier reaches the repository.
+ */
+export interface App {
+  appId?: number;
+  clientId: string;
+  slug: string;
+}
+
+export interface NewApp extends App {
+  appId: number;
+  privateKey: string;
+}
+
+export interface Reporter {
+  /**
+   * Reports a change made on GitHub.
+   */
+  change(line: string): void;
+  info(line: string): void;
+  warn(line: string): void;
+}
+
+export interface Attempt<Data> {
+  data: Data | undefined;
+  /**
+   * GitHub's error message, empty when the request succeeded.
+   */
+  error: string;
+  ok: boolean;
+  status: number;
+}
+
+export interface RequestOptions {
+  /**
+   * Sends the request without the token.
+   */
+  anonymous?: boolean;
+}
+
+/**
+ * A client of GitHub's REST endpoints, whose paths are relative to its `apiUrl`, such as `repos/owner/name/rulesets`.
+ */
+export interface GitHub {
+  apiUrl: string;
+  /**
+   * Sends a request and returns its outcome, even when it fails.
+   */
+  attempt<Data = unknown>(
+    method: string,
+    path: string,
+    body?: unknown,
+    options?: RequestOptions,
+  ): Promise<Attempt<Data>>;
+  /**
+   * Sends a request and returns the data of its response, or throws GitHub's error message.
+   */
+  request<Data = unknown>(
+    method: string,
+    path: string,
+    body?: unknown,
+    options?: RequestOptions,
+  ): Promise<Data>;
+  /**
+   * Returns the items of every page of a list, picked from each page by `pick` when the list is a property of the response.
+   */
+  requestAll<Item>(path: string, pick?: (page: any) => Item[]): Promise<Item[]>;
+  serverUrl: string;
+}
