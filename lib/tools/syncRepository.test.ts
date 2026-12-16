@@ -36,6 +36,7 @@ const botRouteMap: Record<string, FakeRoute> = {
 async function sync(
   routeMap: Record<string, FakeRoute>,
   repository: Record<string, unknown> = {},
+  dryRun = false,
 ) {
   const directory = await createTempDirectory(fileMap);
   const { fetch, requestList } = createFakeFetch({
@@ -53,6 +54,7 @@ async function sync(
   const { lineList, reporter } = createRecordingReporter();
   const changed = await syncRepository({
     directory,
+    dryRun,
     env: { GH_TOKEN: "token" },
     fetch,
     reporter,
@@ -137,4 +139,71 @@ test("needs admin access to the repository", async () => {
   await expect(sync({}, { permissions: { admin: false } })).rejects.toThrow(
     "Syncing owner/name needs admin access to it.",
   );
+});
+
+test("shows what a dry run would change, with GET requests only", async () => {
+  const { changed, directory, lineList, requestList } = await sync(
+    {
+      "GET repos/owner/name/rulesets": {
+        body: [{ id: 9, name: "old", source_type: "Repository" }],
+      },
+      "GET repos/owner/name/rulesets/9": {
+        body: {
+          _links: {},
+          enforcement: "active",
+          id: 9,
+          name: "old",
+          rules: [{ type: "deletion" }],
+          source_type: "Repository",
+        },
+      },
+    },
+    {},
+    true,
+  );
+  expect(changed).toBe(true);
+  expect(changeList(requestList)).toEqual([]);
+  const deletion = `change: Would delete the old ruleset, which has no file in ${directory}/rulesets`;
+  expect(lineList.filter((line) => /^(change|info): /.test(line))).toEqual([
+    `info: Comparing owner/name with ${directory} (dry run: nothing changes)`,
+    `change: Would create the main ruleset from ${directory}/rulesets/main.json`,
+    `change: Would update the settings of owner/name from ${directory}/repository-settings.json`,
+    `change: Would create the reviews ruleset from ${directory}/rulesets/reviews.json`,
+    deletion,
+    "info: Nothing changed: run setup-github without --dry-run to make these changes",
+  ]);
+  expect(lineList).toContain('+      "actor_id": 42');
+  const index = lineList.indexOf(deletion);
+  expect(lineList.slice(index + 1, index + 13)).toEqual([
+    "--- GitHub",
+    "+++ /dev/null",
+    "@@ -1,9 +0,0 @@",
+    "-{",
+    '-  "name": "old",',
+    '-  "enforcement": "active",',
+    '-  "rules": [',
+    "-    {",
+    '-      "type": "deletion"',
+    "-    }",
+    "-  ]",
+    "-}",
+  ]);
+});
+
+test("names the bot that a dry run would create in the rulesets that name it", async () => {
+  const notFound: FakeRoute = { body: { message: "Not Found" }, status: 404 };
+  const { directory, lineList, requestList } = await sync(
+    {
+      "GET apps/owner-bot": notFound,
+      "GET repos/owner/name/actions/variables/BOT_CLIENT_ID": notFound,
+      "GET repos/owner/name/rulesets": { body: [] },
+    },
+    { allow_auto_merge: true },
+    true,
+  );
+  expect(changeList(requestList)).toEqual([]);
+  expect(lineList).toContain(
+    `change: Would create the owner-bot GitHub App from ${directory}/bots/bot.json in the browser, and store BOT_CLIENT_ID and BOT_PRIVATE_KEY`,
+  );
+  expect(lineList).toContain('+      "bot": "bot",');
 });

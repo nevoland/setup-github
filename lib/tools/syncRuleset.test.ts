@@ -16,7 +16,7 @@ const ruleset = {
   rules: [{ type: "creation" }, { type: "deletion" }],
 };
 
-async function sync(current?: Record<string, unknown>) {
+async function sync(current?: Record<string, unknown>, dryRun = false) {
   const { fetch, requestList } = createFakeFetch({
     "GET repos/owner/name/rulesets/7": { body: current },
     "POST repos/owner/name/rulesets": { body: {}, status: 201 },
@@ -24,6 +24,7 @@ async function sync(current?: Record<string, unknown>) {
   });
   const { lineList, reporter } = createRecordingReporter();
   await syncRuleset({
+    dryRun,
     existingList: current === undefined ? [] : [{ id: 7, name: "main" }],
     github: createGitHub({
       apiUrl: "https://api.test",
@@ -59,13 +60,59 @@ test("skips a ruleset that matches its file", async () => {
   expect(lineList).toEqual([]);
 });
 
-test("replaces a ruleset that differs from its file", async () => {
+test("replaces a ruleset that differs from its file, naming the keys that differ", async () => {
   const { lineList, requestList } = await sync({
     ...ruleset,
     rules: [{ type: "creation" }],
   });
   expect(changeList(requestList)).toEqual(["PUT repos/owner/name/rulesets/7"]);
   expect(lineList).toEqual([
-    "change: Updated the main ruleset from .github/rulesets/main.json",
+    "change: Updated the main ruleset from .github/rulesets/main.json, changing rules",
+  ]);
+});
+
+test("shows the diff of a ruleset to create in a dry run, without creating it", async () => {
+  const { lineList, requestList } = await sync(undefined, true);
+  expect(changeList(requestList)).toEqual([]);
+  expect(lineList).toEqual([
+    "change: Would create the main ruleset from .github/rulesets/main.json",
+    "--- /dev/null",
+    "+++ .github/rulesets/main.json",
+    "@@ -0,0 +1,12 @@",
+    "+{",
+    '+  "enforcement": "active",',
+    '+  "name": "main",',
+    '+  "rules": [',
+    "+    {",
+    '+      "type": "creation"',
+    "+    },",
+    "+    {",
+    '+      "type": "deletion"',
+    "+    }",
+    "+  ]",
+    "+}",
+  ]);
+});
+
+test("shows the diff of a ruleset to update in a dry run, without replacing it", async () => {
+  const { lineList, requestList } = await sync(
+    { ...ruleset, _links: {}, id: 7, rules: [{ type: "creation" }] },
+    true,
+  );
+  expect(changeList(requestList)).toEqual([]);
+  expect(lineList).toEqual([
+    "change: Would update the main ruleset from .github/rulesets/main.json, changing rules",
+    "--- GitHub",
+    "+++ .github/rulesets/main.json",
+    "@@ -4,6 +4,9 @@",
+    '   "rules": [',
+    "     {",
+    '       "type": "creation"',
+    "+    },",
+    "+    {",
+    '+      "type": "deletion"',
+    "     }",
+    "   ]",
+    " }",
   ]);
 });

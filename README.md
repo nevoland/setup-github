@@ -28,6 +28,12 @@ Then, as an admin of the repository, run it once and after each change to the fi
 npm run setup:github
 ```
 
+To see first what it would change, without changing anything, add `--dry-run`:
+
+```bash
+npm run setup:github -- --dry-run
+```
+
 It also runs without an install, with `npx setup-github`, `bunx --bun setup-github` or `deno run -A npm:setup-github`. `setup-github --help` prints a summary of its usage.
 
 ### Access
@@ -151,6 +157,29 @@ Each run makes GitHub match the files, in this order:
 That way, required checks exist before auto-merge turns on, each bot exists before a ruleset refers to it, and no ruleset goes away before its replacement is in place.
 
 Only the keys that a file sets are compared, so the fields that GitHub adds, such as `id` or `_links`, don't count as differences, and settings that `repository-settings.json` doesn't mention stay as they are. Each ruleset that the repository holds without a file is deleted, including one created on github.com, so describe every ruleset in a file. Rulesets inherited from the organization stay as they are. GitHub Apps, variables and secrets are never deleted, since every repository of the owner shares them. Dependabot security updates that are already on aren't turned on again, which would wake a paused Dependabot.
+
+### Dry run
+
+With `--dry-run`, `setup-github` reads what a run reads and changes nothing, so it needs the same access. It prints each change that a run would make, followed by a unified diff from GitHub's current state to the file:
+
+```diff
+Would update the reviews ruleset from .github/rulesets/reviews.json, changing rules
+--- GitHub
++++ .github/rulesets/reviews.json
+@@ -39,7 +39,7 @@
+         "require_code_owner_review": false,
+         "require_extra_approval_for_unattributed_changes": true,
+         "require_last_push_approval": false,
+-        "required_approving_review_count": 1,
++        "required_approving_review_count": 2,
+         "required_review_thread_resolution": true,
+         "required_reviewers": []
+       }
+```
+
+The diff compares what a run compares: GitHub's side only keeps the keys that the file sets, in the file's order, and array items pair up whatever their order, so that only what a run would change shows up. Both sides are rendered as indented JSON, so line numbers count lines of that rendering, not of the file. A ruleset to create shows its whole file, and a ruleset to delete shows its content on GitHub, ready to save as a file. `repository-settings.json` shows as a whole, with `vulnerability_alerts` and `automated_security_fixes` as `true` or `false`, and without `pages` when GitHub Pages is off. Bots show as one line each, since their manifest only serves to create them.
+
+A dry run opens no browser to create a missing bot, and can't tell when GitHub would refuse a change, such as an invalid ruleset, workflow permissions that the organization sets, or GitHub Pages on a plan that lacks it.
 
 ## Development
 

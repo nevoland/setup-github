@@ -15,6 +15,10 @@ import { visibleClientId } from "./visibleClientId.ts";
 
 export interface BotSync {
   bot: BotFile;
+  /**
+   * Reports what the run would do, without creating the app or storing its credentials.
+   */
+  dryRun?: boolean;
   github: GitHub;
   openBrowser: (address: string) => void;
   /**
@@ -26,16 +30,17 @@ export interface BotSync {
 }
 
 /**
- * Makes a bot's client identifier and private key reach the repository: skipped when they already do, otherwise stores the private key at `privateKeyPath`, or creates the GitHub App from its manifest. Returns the app, whose identifier the rulesets that name the bot need.
+ * Makes a bot's client identifier and private key reach the repository: skipped when they already do, otherwise stores the private key at `privateKeyPath`, or creates the GitHub App from its manifest. Returns the app, whose identifier the rulesets that name the bot need, or `undefined` when a dry run skips creating it.
  */
 export async function syncBot({
   bot,
+  dryRun = false,
   github,
   openBrowser,
   privateKeyPath,
   reporter,
   target,
-}: BotSync): Promise<App> {
+}: BotSync): Promise<App | undefined> {
   const names = credentialNames(bot.name);
   const manifest = replacePlaceholders(bot.manifest, { owner: target.owner });
   const slug = slugify(manifest.name);
@@ -86,16 +91,23 @@ export async function syncBot({
         `No ${slug} GitHub App found: run setup-github without --private-key to create it from ${bot.path}.`,
       );
     }
-    await storeCredentials({
-      clientId: found.clientId,
-      github,
-      names,
-      privateKey: await readFile(privateKeyPath, "utf8"),
-      target,
-    });
-    reporter.change(
-      `Stored ${names.clientId} and ${names.privateKey} of ${found.slug}: delete ${privateKeyPath} now`,
-    );
+    const privateKey = await readFile(privateKeyPath, "utf8");
+    if (dryRun) {
+      reporter.change(
+        `Would store ${names.clientId} and ${names.privateKey} of ${found.slug} from ${privateKeyPath}`,
+      );
+    } else {
+      await storeCredentials({
+        clientId: found.clientId,
+        github,
+        names,
+        privateKey,
+        target,
+      });
+      reporter.change(
+        `Stored ${names.clientId} and ${names.privateKey} of ${found.slug}: delete ${privateKeyPath} now`,
+      );
+    }
     if (target.isOrganization) {
       await reportInstallation({ app: found, github, reporter, target });
     } else {
@@ -104,6 +116,12 @@ export async function syncBot({
       );
     }
     return found;
+  }
+  if (dryRun) {
+    reporter.change(
+      `Would create the ${slug} GitHub App from ${bot.path} in the browser, and store ${names.clientId} and ${names.privateKey}`,
+    );
+    return undefined;
   }
   const created = await createApp({
     github,

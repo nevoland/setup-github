@@ -98,9 +98,9 @@ export interface NewApp extends App {
 
 export interface Reporter {
   /**
-   * Reports a change made on GitHub.
+   * Reports a change made on GitHub, or one that a dry run would make, followed by the lines of its diff, if any.
    */
-  change(line: string): void;
+  change(line: string, diffLineList?: readonly string[]): void;
   info(line: string): void;
   warn(line: string): void;
 }

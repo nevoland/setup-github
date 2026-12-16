@@ -20,6 +20,7 @@ function parseOptions() {
   try {
     return parseArgs({
       options: {
+        "dry-run": { type: "boolean" },
         help: { short: "h", type: "boolean" },
         "private-key": { multiple: true, type: "string" },
         repository: { type: "string" },
@@ -40,6 +41,7 @@ if (options === undefined) {
 } else {
   try {
     await syncRepository({
+      dryRun: options["dry-run"],
       privateKeyList: options["private-key"],
       repository: options.repository,
     });
