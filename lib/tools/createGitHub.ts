@@ -6,6 +6,10 @@ export interface GitHubOptions {
    * Replaces the global `fetch`, for tests.
    */
   fetch?: typeof globalThis.fetch;
+  /**
+   * Refuses every request other than `GET`, for dry runs.
+   */
+  readOnly?: boolean;
   serverUrl: string;
   token: string;
 }
@@ -50,6 +54,7 @@ function nextPage(link: string | null): string | undefined {
 export function createGitHub({
   apiUrl,
   fetch = globalThis.fetch,
+  readOnly = false,
   serverUrl,
   token,
 }: GitHubOptions): GitHub {
@@ -61,6 +66,13 @@ export function createGitHub({
     body: unknown,
     { anonymous = false }: RequestOptions = {},
   ): Promise<Response> {
+    if (readOnly && method !== "GET") {
+      return Promise.reject(
+        new Error(
+          `${method} ${url.pathname} refused: a dry run changes nothing.`,
+        ),
+      );
+    }
     const headers: Record<string, string> = {
       Accept: "application/vnd.github+json",
       "User-Agent": "setup-github",

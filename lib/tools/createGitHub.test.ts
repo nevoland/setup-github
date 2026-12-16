@@ -111,3 +111,25 @@ test("throws when a page of a list fails", async () => {
     client(fetch).requestAll("repos/owner/name/rulesets"),
   ).rejects.toThrow("GET /repos/owner/name/rulesets failed (HTTP 404)");
 });
+
+test("refuses every request other than GET when read-only", async () => {
+  const { fetch, requestList } = createFakeFetch({
+    "GET repos/owner/name": { body: {} },
+  });
+  const github = createGitHub({
+    apiUrl: "https://api.test",
+    fetch,
+    readOnly: true,
+    serverUrl: "https://github.test",
+    token: "secret",
+  });
+  await expect(
+    github.request("PUT", "repos/owner/name/rulesets/1", { name: "main" }),
+  ).rejects.toThrow(
+    "PUT /repos/owner/name/rulesets/1 refused: a dry run changes nothing.",
+  );
+  await github.request("GET", "repos/owner/name");
+  expect(requestList.map(({ method, path }) => `${method} ${path}`)).toEqual([
+    "GET repos/owner/name",
+  ]);
+});

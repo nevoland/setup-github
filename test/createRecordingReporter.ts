@@ -1,7 +1,7 @@
 import type { Reporter } from "../lib/types.ts";
 
 /**
- * Returns a reporter that records each line, prefixed with its kind, such as `change: Created the main ruleset`.
+ * Returns a reporter that records each line, prefixed with its kind, such as `change: Created the main ruleset`, and the lines of the diffs as they are.
  */
 export function createRecordingReporter(): {
   lineList: string[];
@@ -11,8 +11,8 @@ export function createRecordingReporter(): {
   return {
     lineList,
     reporter: {
-      change(line) {
-        lineList.push(`change: ${line}`);
+      change(line, diffLineList = []) {
+        lineList.push(`change: ${line}`, ...diffLineList);
       },
       info(line) {
         lineList.push(`info: ${line}`);

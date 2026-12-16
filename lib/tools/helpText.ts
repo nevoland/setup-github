@@ -9,6 +9,7 @@ Syncs the rulesets, bots and settings of a GitHub repository with the JSON files
 
 Usage:
   setup-github [--repository <owner>/<name>] [--private-key [<bot>=]<file>]
+               [--dry-run]
 
 Each run makes GitHub match the files, in this order:
   1. .github/rulesets/<name>.json      Rulesets that name no bot: created, or
@@ -28,6 +29,9 @@ Options:
   --private-key [<bot>=]<file>  Stores a private key generated on the app's
                                 settings page, for the bot of .github/bots/<bot>.json,
                                 optional when there is only one bot
+  --dry-run                     Prints what a run would change, with the diff
+                                between GitHub and each file, without
+                                changing anything
   -h, --help                    Prints this summary
 
 Environment:

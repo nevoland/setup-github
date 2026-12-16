@@ -1,7 +1,7 @@
 import type { App, Ruleset, RulesetFile, Target } from "../types.ts";
 
 /**
- * Returns the ruleset of a file with the bots of its bypass actors replaced by their GitHub App identifier, taken from `appMap`, keyed by bot file name.
+ * Returns the ruleset of a file with the bots of its bypass actors replaced by their GitHub App identifier, taken from `appMap`, keyed by bot file name. A bot whose app a dry run didn't create, `undefined` in `appMap`, stays as the file names it.
  */
 export function resolveBypassActors(
   { path, ruleset }: RulesetFile,
@@ -9,22 +9,30 @@ export function resolveBypassActors(
     appMap,
     directory,
     target,
-  }: { appMap: Record<string, App>; directory: string; target: Target },
+  }: {
+    appMap: Record<string, App | undefined>;
+    directory: string;
+    target: Target;
+  },
 ): Ruleset {
   if (ruleset.bypass_actors === undefined) {
     return ruleset;
   }
   return {
     ...ruleset,
-    bypass_actors: ruleset.bypass_actors.map(({ bot, ...actor }) => {
+    bypass_actors: ruleset.bypass_actors.map((bypassActor) => {
+      const { bot, ...actor } = bypassActor;
       if (bot === undefined) {
         return actor;
       }
-      const app = appMap[bot];
-      if (app === undefined) {
+      if (!Object.hasOwn(appMap, bot)) {
         throw new Error(
           `${path} names the bot "${bot}", which has no ${directory}/bots/${bot}.json file.`,
         );
+      }
+      const app = appMap[bot];
+      if (app === undefined) {
+        return bypassActor;
       }
       if (app.appId === undefined) {
         throw new Error(

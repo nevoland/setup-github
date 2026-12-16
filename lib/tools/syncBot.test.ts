@@ -49,10 +49,12 @@ async function publicKeyRouteMap(
 async function sync(
   routeMap: Record<string, FakeRoute>,
   {
+    dryRun = false,
     openBrowser = () => undefined,
     privateKeyPath,
     target = personal,
   }: {
+    dryRun?: boolean;
     openBrowser?: (address: string) => void;
     privateKeyPath?: string;
     target?: Target;
@@ -62,6 +64,7 @@ async function sync(
   const { lineList, reporter } = createRecordingReporter();
   const app = await syncBot({
     bot,
+    dryRun,
     github: createGitHub({
       apiUrl: "https://api.test",
       fetch,
@@ -124,7 +127,7 @@ test("stores a given private key", async () => {
     },
     { privateKeyPath: `${directory}/key.pem` },
   );
-  expect(app.appId).toBe(42);
+  expect(app?.appId).toBe(42);
   expect(changeList(requestList)).toHaveLength(3);
   expect(lineList).toEqual([
     `change: Stored BOT_CLIENT_ID and BOT_PRIVATE_KEY of owner-bot: delete ${directory}/key.pem now`,
@@ -217,4 +220,41 @@ test("explains how to recover when GitHub refuses the creation code", async () =
   ).rejects.toThrow(
     "If GitHub created the app: Generate a private key at https://github.test/settings/apps/owner-bot",
   );
+});
+
+test("tells which app a dry run would create, without opening the browser", async () => {
+  const { app, lineList, requestList } = await sync(
+    {},
+    {
+      dryRun: true,
+      openBrowser() {
+        throw new Error("The browser opened");
+      },
+    },
+  );
+  expect(app).toBeUndefined();
+  expect(changeList(requestList)).toEqual([]);
+  expect(lineList).toEqual([
+    "change: Would create the owner-bot GitHub App from .github/bots/bot.json in the browser, and store BOT_CLIENT_ID and BOT_PRIVATE_KEY",
+  ]);
+});
+
+test("reads a given private key in a dry run, without storing it", async () => {
+  const directory = await createTempDirectory({ "key.pem": "pem" });
+  const { app, lineList, requestList } = await sync(
+    { "GET apps/owner-bot": appRoute },
+    { dryRun: true, privateKeyPath: `${directory}/key.pem` },
+  );
+  expect(app?.appId).toBe(42);
+  expect(changeList(requestList)).toEqual([]);
+  expect(lineList).toEqual([
+    `change: Would store BOT_CLIENT_ID and BOT_PRIVATE_KEY of owner-bot from ${directory}/key.pem`,
+    "info: Make sure owner-bot is installed on owner/name: https://github.test/apps/owner-bot/installations/new",
+  ]);
+  await expect(
+    sync(
+      { "GET apps/owner-bot": appRoute },
+      { dryRun: true, privateKeyPath: `${directory}/missing.pem` },
+    ),
+  ).rejects.toThrow("ENOENT");
 });

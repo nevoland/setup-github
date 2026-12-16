@@ -20,17 +20,20 @@ async function sync(
   settings: RepositorySettings,
   routeMap: Record<string, FakeRoute>,
   current: Record<string, unknown> = {},
+  dryRun = false,
 ) {
   const { fetch, requestList } = createFakeFetch(routeMap);
   const { lineList, reporter } = createRecordingReporter();
   await syncRepositorySettings({
     current,
+    dryRun,
     github: createGitHub({
       apiUrl: "https://api.test",
       fetch,
       serverUrl: "https://github.test",
       token: "token",
     }),
+    path: ".github/repository-settings.json",
     reporter,
     settings,
     target,
@@ -163,4 +166,64 @@ test("turns on GitHub Pages, or updates its settings when they differ", async ()
   expect(refused.lineList).toEqual([
     "warn: GitHub Pages unchanged: Plan required",
   ]);
+});
+
+test("shows the diff of the whole file in a dry run, without applying it", async () => {
+  const { lineList, requestList } = await sync(
+    {
+      automated_security_fixes: true,
+      pages: { build_type: "workflow" },
+      repository: { allow_auto_merge: true, allow_squash_merge: true },
+      vulnerability_alerts: true,
+      workflow_permissions: { default_workflow_permissions: "read" },
+    },
+    {
+      "GET repos/owner/name/actions/permissions/workflow": {
+        body: {
+          can_approve_pull_request_reviews: false,
+          default_workflow_permissions: "write",
+        },
+      },
+      "GET repos/owner/name/automated-security-fixes": {
+        body: { enabled: false, paused: false },
+      },
+    },
+    { allow_auto_merge: false, allow_squash_merge: true, id: 1 },
+    true,
+  );
+  expect(changeList(requestList)).toEqual([]);
+  expect(lineList).toEqual([
+    "change: Would update the settings of owner/name from .github/repository-settings.json",
+    "--- GitHub",
+    "+++ .github/repository-settings.json",
+    "@@ -1,11 +1,14 @@",
+    " {",
+    '-  "automated_security_fixes": false,',
+    '+  "automated_security_fixes": true,',
+    '+  "pages": {',
+    '+    "build_type": "workflow"',
+    "+  },",
+    '   "repository": {',
+    '-    "allow_auto_merge": false,',
+    '+    "allow_auto_merge": true,',
+    '     "allow_squash_merge": true',
+    "   },",
+    '-  "vulnerability_alerts": false,',
+    '+  "vulnerability_alerts": true,',
+    '   "workflow_permissions": {',
+    '-    "default_workflow_permissions": "write"',
+    '+    "default_workflow_permissions": "read"',
+    "   }",
+    " }",
+  ]);
+});
+
+test("reports nothing in a dry run when the settings match", async () => {
+  const { lineList } = await sync(
+    { repository: { allow_auto_merge: true }, vulnerability_alerts: false },
+    {},
+    { allow_auto_merge: true },
+    true,
+  );
+  expect(lineList).toEqual([]);
 });

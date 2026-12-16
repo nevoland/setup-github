@@ -22,6 +22,10 @@ export interface SyncOptions extends ContextOptions {
    */
   directory?: string;
   /**
+   * Changes nothing: reports each change that a run would make, with the diff between GitHub and its file, through a client that refuses every request other than `GET`.
+   */
+  dryRun?: boolean;
+  /**
    * Replaces the global `fetch`, for tests.
    */
   fetch?: typeof globalThis.fetch;
@@ -44,10 +48,11 @@ interface RepositoryData {
 }
 
 /**
- * Makes the GitHub repository match the JSON files of `.github`: rulesets that name no bot, then repository settings, then bots, then rulesets that name a bot, then deletes the rulesets of the repository that have no file. Each step skips what already matches. Returns whether anything changed.
+ * Makes the GitHub repository match the JSON files of `.github`: rulesets that name no bot, then repository settings, then bots, then rulesets that name a bot, then deletes the rulesets of the repository that have no file. Each step skips what already matches. Returns whether anything changed, or would change in a dry run.
  */
 export async function syncRepository({
   directory = ".github",
+  dryRun = false,
   fetch,
   openBrowser = defaultOpenBrowser,
   privateKeyList = [],
@@ -55,7 +60,7 @@ export async function syncRepository({
   ...contextOptions
 }: SyncOptions = {}): Promise<boolean> {
   const context = resolveContext(contextOptions);
-  const github = createGitHub({ ...context, fetch });
+  const github = createGitHub({ ...context, fetch, readOnly: dryRun });
   const setup = await readSetup(directory);
   const privateKeyMap = parsePrivateKeyList(
     privateKeyList,
@@ -71,16 +76,20 @@ export async function syncRepository({
     isOrganization: repository.owner.type === "Organization",
     owner: repository.owner.login,
   };
-  reporter.info(`Syncing ${target.fullName} with ${directory}`);
+  reporter.info(
+    dryRun
+      ? `Comparing ${target.fullName} with ${directory} (dry run: nothing changes)`
+      : `Syncing ${target.fullName} with ${directory}`,
+  );
   if (repository.permissions?.admin !== true) {
     throw new Error(`Syncing ${target.fullName} needs admin access to it.`);
   }
   let changeCount = 0;
   const counter: Reporter = {
     ...reporter,
-    change(line) {
+    change(line, diffLineList) {
       changeCount += 1;
-      reporter.change(line);
+      reporter.change(line, diffLineList);
     },
   };
   const existingList = await listRulesets(github, target);
@@ -89,6 +98,7 @@ export async function syncRepository({
     ruleset: RulesetFile["ruleset"],
   ): Promise<void> =>
     syncRuleset({
+      dryRun,
       existingList,
       github,
       path,
@@ -103,7 +113,9 @@ export async function syncRepository({
   if (setup.repositorySettings !== undefined) {
     await syncRepositorySettings({
       current: repository,
+      dryRun,
       github,
+      path: `${directory}/repository-settings.json`,
       reporter: counter,
       settings: setup.repositorySettings,
       target,
@@ -114,6 +126,7 @@ export async function syncRepository({
       bot.name,
       await syncBot({
         bot,
+        dryRun,
         github,
         openBrowser,
         privateKeyPath: privateKeyMap[bot.name],
@@ -131,10 +144,20 @@ export async function syncRepository({
   await mapInSequence(
     existingList.filter(({ name }) => !nameList.includes(name)),
     (summary) =>
-      deleteRuleset(summary, { directory, github, reporter: counter, target }),
+      deleteRuleset(summary, {
+        directory,
+        dryRun,
+        github,
+        reporter: counter,
+        target,
+      }),
   );
   if (changeCount === 0) {
     reporter.info(`Everything already matches ${directory}`);
+  } else if (dryRun) {
+    reporter.info(
+      "Nothing changed: run setup-github without --dry-run to make these changes",
+    );
   }
   return changeCount > 0;
 }

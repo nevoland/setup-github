@@ -33,6 +33,16 @@ test("replaces bots with their app identifier", () => {
   ]);
 });
 
+test("keeps the bot of an app that a dry run didn't create", () => {
+  expect(
+    resolveBypassActors(file, {
+      appMap: { bot: undefined },
+      directory: ".github",
+      target,
+    }).bypass_actors,
+  ).toEqual(file.ruleset.bypass_actors);
+});
+
 test("keeps rulesets without bypass actors", () => {
   const ruleset = { name: "main" };
   expect(

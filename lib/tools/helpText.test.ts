@@ -10,3 +10,7 @@ test("points to the schemas of the installed major version", () => {
     "https://cdn.jsdelivr.net/npm/setup-github@latest/schemas/bot.json",
   );
 });
+
+test("describes the dry run", () => {
+  expect(helpText("1.0.0")).toContain("--dry-run");
+});
