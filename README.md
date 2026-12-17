@@ -202,6 +202,8 @@ Would update the reviews ruleset from .github/rulesets/reviews.json, changing ru
 
 The diff compares what a run compares: GitHub's side only keeps the keys that the file sets, in the file's order, and array items pair up whatever their order, so that only what a run would change shows up. Both sides are rendered as indented JSON, so line numbers count lines of that rendering, not of the file. A ruleset to create shows its whole file, and a ruleset to delete shows its content on GitHub, ready to save as a file. `repository-settings.json` shows as a whole, with `vulnerability_alerts` and `automated_security_fixes` as `true` or `false`, and without `pages` when GitHub Pages is off.
 
+In a terminal, diffs are in the colors of `git diff`, unless the `NO_COLOR` environment variable is set.
+
 With `--bots --dry-run`, a bot to create shows its whole manifest, a bot to create again shows the fields that GitHub returns, from its app to its file, and an app to delete shows those fields as removed lines.
 
 A dry run opens no browser to create or delete an app, and can't tell when GitHub would refuse a change, such as an invalid ruleset, workflow permissions that the organization sets, or GitHub Pages on a plan that lacks it.
