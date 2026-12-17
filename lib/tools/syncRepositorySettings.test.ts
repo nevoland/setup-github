@@ -168,6 +168,74 @@ test("turns on GitHub Pages, or updates its settings when they differ", async ()
   ]);
 });
 
+test("creates the missing variables and updates those that differ, leaving the others", async () => {
+  const variablesPath = "repos/owner/name/actions/variables";
+  const { lineList, requestList } = await sync(
+    {
+      variables: {
+        PACKAGE_REGISTRY: "https://registry.npmjs.org",
+        SITE_URL: "https://example.test",
+        UNCHANGED: "value",
+      },
+    },
+    {
+      [`GET ${variablesPath}`]: {
+        body: {
+          total_count: 3,
+          variables: [
+            { name: "BOT_CLIENT_ID", value: "client" },
+            { name: "PACKAGE_REGISTRY", value: "https://npm.pkg.github.com" },
+            { name: "UNCHANGED", value: "value" },
+          ],
+        },
+      },
+      [`PATCH ${variablesPath}/PACKAGE_REGISTRY`]: { status: 204 },
+      [`POST ${variablesPath}`]: { status: 201 },
+    },
+  );
+  expect(changeList(requestList)).toEqual([
+    `PATCH ${variablesPath}/PACKAGE_REGISTRY`,
+    `POST ${variablesPath}`,
+  ]);
+  expect(requestList.slice(1).map(({ body }) => body)).toEqual([
+    { name: "PACKAGE_REGISTRY", value: "https://registry.npmjs.org" },
+    { name: "SITE_URL", value: "https://example.test" },
+  ]);
+  expect(lineList).toEqual([
+    'change: Set the PACKAGE_REGISTRY variable to "https://registry.npmjs.org"',
+    'change: Created the SITE_URL variable, set to "https://example.test"',
+  ]);
+});
+
+test("shows only the variables that the file lists in the diff of a dry run", async () => {
+  const { lineList, requestList } = await sync(
+    { variables: { PACKAGE_REGISTRY: "https://registry.npmjs.org" } },
+    {
+      "GET repos/owner/name/actions/variables": {
+        body: {
+          total_count: 1,
+          variables: [{ name: "BOT_CLIENT_ID", value: "client" }],
+        },
+      },
+    },
+    {},
+    true,
+  );
+  expect(changeList(requestList)).toEqual([]);
+  expect(lineList).toEqual([
+    "change: Would update the settings of owner/name from .github/repository-settings.json",
+    "--- GitHub",
+    "+++ .github/repository-settings.json",
+    "@@ -1,3 +1,5 @@",
+    " {",
+    '-  "variables": {}',
+    '+  "variables": {',
+    '+    "PACKAGE_REGISTRY": "https://registry.npmjs.org"',
+    "+  }",
+    " }",
+  ]);
+});
+
 test("shows the diff of the whole file in a dry run, without applying it", async () => {
   const { lineList, requestList } = await sync(
     {

@@ -253,6 +253,18 @@ test("writes the settings of the README's example when repository-settings.json 
           default_workflow_permissions: "read",
         },
       },
+      "GET repos/owner/name/actions/secrets": {
+        body: { secrets: [{ name: "BOT_PRIVATE_KEY" }], total_count: 1 },
+      },
+      "GET repos/owner/name/actions/variables": {
+        body: {
+          total_count: 2,
+          variables: [
+            { name: "BOT_CLIENT_ID", value: "client" },
+            { name: "PACKAGE_REGISTRY", value: "https://registry.npmjs.org" },
+          ],
+        },
+      },
       "GET repos/owner/name/automated-security-fixes": {
         body: { enabled: true, paused: false },
       },
@@ -288,6 +300,7 @@ test("writes the settings of the README's example when repository-settings.json 
     "vulnerability_alerts",
     "automated_security_fixes",
     "pages",
+    "variables",
   ]);
   expect(settings).toEqual({
     $schema: `${LATEST_SCHEMAS}/repository-settings.json`,
@@ -300,11 +313,60 @@ test("writes the settings of the README's example when repository-settings.json 
       allow_squash_merge: true,
       delete_branch_on_merge: true,
     },
+    variables: { PACKAGE_REGISTRY: "https://registry.npmjs.org" },
     vulnerability_alerts: true,
     workflow_permissions: {
       can_approve_pull_request_reviews: false,
       default_workflow_permissions: "read",
     },
+  });
+});
+
+test("writes every variable of the repository, those of the file first, apart from the credentials of bots that it doesn't list", async () => {
+  const directory = await createTempDirectory({
+    "repository-settings.json":
+      '{"variables":{"SITE_URL":"https://example.test","PACKAGE_REGISTRY":"https://npm.pkg.github.com","REMOVED":"value","RELEASE_BOT_CLIENT_ID":"release-client"}}',
+  });
+  const { lineList } = await pull(directory, {
+    "GET repos/owner/name/actions/secrets": {
+      body: {
+        secrets: [
+          { name: "BOT_PRIVATE_KEY" },
+          { name: "NPM_TOKEN" },
+          { name: "RELEASE_BOT_PRIVATE_KEY" },
+        ],
+        total_count: 3,
+      },
+    },
+    "GET repos/owner/name/actions/variables": {
+      body: {
+        total_count: 5,
+        variables: [
+          { name: "BOT_CLIENT_ID", value: "client" },
+          { name: "OAUTH_CLIENT_ID", value: "oauth" },
+          { name: "PACKAGE_REGISTRY", value: "https://registry.npmjs.org" },
+          { name: "RELEASE_BOT_CLIENT_ID", value: "release-client" },
+          { name: "SITE_URL", value: "https://example.test" },
+        ],
+      },
+    },
+    "GET repos/owner/name/rulesets": { body: [] },
+  });
+  expect(lineList).toEqual([
+    `change: Updated ${directory}/repository-settings.json from the settings of owner/name, changing variables`,
+  ]);
+  const settings = await readJson(`${directory}/repository-settings.json`);
+  expect(Object.keys(settings.variables as object)).toEqual([
+    "SITE_URL",
+    "PACKAGE_REGISTRY",
+    "RELEASE_BOT_CLIENT_ID",
+    "OAUTH_CLIENT_ID",
+  ]);
+  expect(settings.variables).toEqual({
+    OAUTH_CLIENT_ID: "oauth",
+    PACKAGE_REGISTRY: "https://registry.npmjs.org",
+    RELEASE_BOT_CLIENT_ID: "release-client",
+    SITE_URL: "https://example.test",
   });
 });
 

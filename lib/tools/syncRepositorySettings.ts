@@ -45,6 +45,7 @@ const SECTION_LIST: (keyof RepositorySettings)[] = [
   "vulnerability_alerts",
   "automated_security_fixes",
   "pages",
+  "variables",
 ];
 
 function describe(changeList: [string, unknown][]): string {
@@ -100,6 +101,34 @@ const SECTION_WRITER_MAP: Record<
     );
     reporter.change(`Set ${describe(changeList)}`);
   },
+  async variables({ actual, github, reporter, settings, target }) {
+    const { variables: actualMap = {} } = actual;
+    const { variables: expectedMap = {} } = settings;
+    await mapInSequence(
+      differenceList(expectedMap, actualMap),
+      async ([name, value]) => {
+        if (Object.hasOwn(actualMap, name)) {
+          await github.request(
+            "PATCH",
+            `repos/${target.fullName}/actions/variables/${name}`,
+            { name, value },
+          );
+          reporter.change(
+            `Set the ${name} variable to ${JSON.stringify(value)}`,
+          );
+        } else {
+          await github.request(
+            "POST",
+            `repos/${target.fullName}/actions/variables`,
+            { name, value },
+          );
+          reporter.change(
+            `Created the ${name} variable, set to ${JSON.stringify(value)}`,
+          );
+        }
+      },
+    );
+  },
   async vulnerability_alerts({ github, reporter, settings, target }) {
     const isOn = settings.vulnerability_alerts === true;
     await github.request(
@@ -129,7 +158,7 @@ const SECTION_WRITER_MAP: Record<
 };
 
 /**
- * Applies the repository settings that differ from the current ones, in this order: `repository`, `workflow_permissions`, `vulnerability_alerts`, `automated_security_fixes` and `pages`. Settings that `settings` doesn't mention stay as they are, and Dependabot security updates that are already on aren't turned on again, which would wake a paused Dependabot. A dry run applies none, and reports the diff between GitHub's settings and the file instead, when they differ.
+ * Applies the repository settings that differ from the current ones, in this order: `repository`, `workflow_permissions`, `vulnerability_alerts`, `automated_security_fixes`, `pages` and `variables`, which creates or updates each variable that differs. Settings that `settings` doesn't mention stay as they are, variables included, and Dependabot security updates that are already on aren't turned on again, which would wake a paused Dependabot. A dry run applies none, and reports the diff between GitHub's settings and the file instead, when they differ.
  */
 export async function syncRepositorySettings({
   current,

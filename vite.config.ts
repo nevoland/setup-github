@@ -20,10 +20,10 @@ export default defineConfig({
       thresholds: {
         // Raised by `npm test` whenever coverage improves, toward a goal of 80%
         autoUpdate: true,
-        branches: 94.97,
-        functions: 96.98,
-        lines: 96.81,
-        statements: 96.88,
+        branches: 95.25,
+        functions: 97.15,
+        lines: 96.94,
+        statements: 97.02,
       },
     },
   },

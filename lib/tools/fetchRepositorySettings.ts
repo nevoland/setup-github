@@ -1,4 +1,5 @@
 import type { GitHub, RepositorySettings, Target } from "../types.ts";
+import { fetchVariableMap } from "./fetchVariableMap.ts";
 
 export interface RepositorySettingsFetch {
   github: GitHub;
@@ -38,6 +39,9 @@ const SECTION_READER_MAP: SectionReaderMap = {
   repository({ repository }) {
     return Promise.resolve(repository);
   },
+  variables({ github, target }) {
+    return fetchVariableMap(github, `repos/${target.fullName}`);
+  },
   async vulnerability_alerts({ github, target }) {
     const result = await github.attempt(
       "GET",
@@ -55,7 +59,7 @@ const SECTION_READER_MAP: SectionReaderMap = {
 };
 
 /**
- * Returns GitHub's current settings of the repository for the sections of `sectionList`, in their order, in the structure of `.github/repository-settings.json`: `vulnerability_alerts` and `automated_security_fixes` as `true` or `false`, and no `pages` when GitHub Pages is off. Each section holds every field that GitHub returns, which comparing it with the file or `alignActual` narrows down to the keys that the file sets.
+ * Returns GitHub's current settings of the repository for the sections of `sectionList`, in their order, in the structure of `.github/repository-settings.json`: `vulnerability_alerts` and `automated_security_fixes` as `true` or `false`, no `pages` when GitHub Pages is off, and every variable of the repository in `variables`. Each section holds every field that GitHub returns, which comparing it with the file or `alignActual` narrows down to the keys that the file sets.
  */
 export async function fetchRepositorySettings({
   sectionList,

@@ -2,6 +2,7 @@ import { rm } from "node:fs/promises";
 
 import type {
   App,
+  GitHub,
   GitHubRuleset,
   Reporter,
   RepositorySettings,
@@ -20,6 +21,7 @@ import { readVersion } from "./readVersion.ts";
 import { rulesetFromGitHub } from "./rulesetFromGitHub.ts";
 import { schemaUrl } from "./schemaUrl.ts";
 import { slugify } from "./slugify.ts";
+import { storedCredentialList } from "./storedCredentialList.ts";
 import { writeJsonFile } from "./writeJsonFile.ts";
 
 /**
@@ -46,7 +48,7 @@ interface FileChange {
 }
 
 /**
- * Returns the keys of the settings that a pull writes when `repository-settings.json` is missing, those of the README's example, in the order of the file, each with `null` for GitHub's value.
+ * Returns the keys of the settings that a pull writes when `repository-settings.json` is missing, those of the README's example, in the order of the file, each with `null` for GitHub's value, and every variable of the repository.
  */
 function defaultSettingsShape(
   actual: RepositorySettings,
@@ -78,7 +80,44 @@ function defaultSettingsShape(
         ? { build_type: null, source: null }
         : { build_type: null },
     ],
+    ["variables", {}],
   ]);
+}
+
+/**
+ * Returns the variables of the repository that the `variables` of `repository-settings.json` hold after a pull: those of `listedMap`, the variables that the file lists, in its order, then the others, apart from the credentials of bots that the file doesn't list, which `--bots` stores on the repository of a personal account.
+ */
+async function pulledVariableMap({
+  actualMap = {},
+  github,
+  listedMap,
+  target,
+}: {
+  actualMap?: Record<string, string>;
+  github: GitHub;
+  listedMap: Record<string, unknown>;
+  target: Target;
+}): Promise<Record<string, unknown>> {
+  const actionsSecretList = await github.requestAll<string>(
+    `repos/${target.fullName}/actions/secrets`,
+    (page: { secrets: { name: string }[] }) =>
+      page.secrets.map(({ name }) => name),
+  );
+  const credentialList = storedCredentialList({
+    actionsSecretList,
+    variableMap: actualMap,
+  })
+    .map(({ names }) => names.clientId)
+    .filter((name) => !Object.hasOwn(listedMap, name));
+  return alignActual(
+    Object.fromEntries(
+      Object.entries(actualMap).filter(
+        ([name]) => !credentialList.includes(name),
+      ),
+    ),
+    listedMap,
+    { allKeys: true },
+  ) as Record<string, unknown>;
 }
 
 /**
@@ -261,7 +300,7 @@ async function applyFileChange(
  *
  * - Writes each ruleset of the repository in the format of a ruleset file, to the file that describes it, in the order of its keys and array items, or else to a new file named after it. A bypass actor that is a GitHub App that the file names by `actor_slug` keeps that slug. In a new file, a GitHub App that another file names by `actor_slug`, or that the organization installed, is named by its slug.
  * - Deletes the ruleset files whose ruleset GitHub doesn't have.
- * - Refreshes the values of the settings that `repository-settings.json` sets, or writes the settings of the README's example when it's missing.
+ * - Refreshes the values of the settings that `repository-settings.json` sets, or writes the settings of the README's example when it's missing. Its `variables` take every variable of the repository, those that it lists first, apart from the credentials of bots that it doesn't list.
  *
  * It never writes bot files, and files that already match aren't rewritten. A dry run writes nothing, and reports each file that would change, with its diff.
  */
@@ -309,11 +348,24 @@ export async function pullSetup({
     sectionList: Object.keys(shape) as (keyof RepositorySettings)[],
     target,
   });
+  const settings = alignActual(
+    actualSettings,
+    setup.repositorySettings ?? defaultSettingsShape(actualSettings),
+  ) as Record<string, unknown>;
+  const listedMap = shape.variables as Record<string, unknown> | undefined;
   const settingsChange: FileChange = {
-    after: alignActual(
-      actualSettings,
-      setup.repositorySettings ?? defaultSettingsShape(actualSettings),
-    ) as Record<string, unknown>,
+    after:
+      listedMap === undefined
+        ? settings
+        : {
+            ...settings,
+            variables: await pulledVariableMap({
+              actualMap: actualSettings.variables,
+              github,
+              listedMap,
+              target,
+            }),
+          },
     before: setup.repositorySettings as Record<string, unknown> | undefined,
     label: `settings of ${target.fullName}`,
     path: `${setup.directory}/repository-settings.json`,
