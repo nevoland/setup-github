@@ -78,7 +78,7 @@
             "description": "A GitHub App named by its slug, whose identifier setup-github fills in.",
             "properties": {
               "actor_slug": {
-                "description": "Slug of the GitHub App, which may hold the `{owner}` placeholder, such as `{owner}-bot`: setup-github replaces it with the `actor_id` of the app.",
+                "description": "Slug of the GitHub App, which may hold the `{owner}` placeholder, such as `{owner}`: setup-github replaces it with the `actor_id` of the app.",
                 "type": "string"
               },
               "actor_type": {

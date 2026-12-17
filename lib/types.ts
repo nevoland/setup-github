@@ -1,5 +1,5 @@
 /**
- * A bypass actor of a ruleset file: GitHub's format, in which a GitHub App may be named by its slug instead of its identifier, such as `{ "actor_slug": "{owner}-bot", "actor_type": "Integration", "bypass_mode": "exempt" }`.
+ * A bypass actor of a ruleset file: GitHub's format, in which a GitHub App may be named by its slug instead of its identifier, such as `{ "actor_slug": "{owner}", "actor_type": "Integration", "bypass_mode": "exempt" }`.
  */
 export interface BypassActor {
   actor_id?: number | null;
