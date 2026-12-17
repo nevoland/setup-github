@@ -14,3 +14,7 @@ test("points to the schemas of the installed major version", () => {
 test("describes the dry run", () => {
   expect(helpText("1.0.0")).toContain("--dry-run");
 });
+
+test("describes the pull", () => {
+  expect(helpText("1.0.0")).toContain("--pull");
+});

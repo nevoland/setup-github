@@ -1,0 +1,318 @@
+import { readFile, readdir } from "node:fs/promises";
+
+import { expect, test } from "vitest";
+
+import {
+  type FakeRoute,
+  changeList,
+  createFakeFetch,
+} from "../../test/createFakeFetch.ts";
+import { createRecordingReporter } from "../../test/createRecordingReporter.ts";
+import { createTempDirectory } from "../../test/createTempDirectory.ts";
+import { createGitHub } from "./createGitHub.ts";
+import { pullSetup } from "./pullSetup.ts";
+import { readSetup } from "./readSetup.ts";
+
+const LATEST_SCHEMAS =
+  "https://cdn.jsdelivr.net/npm/setup-github@latest/schemas";
+
+/**
+ * Files described in an order that a literal would sort, as GitHub's rulesets would be written by hand.
+ */
+const fileMap = {
+  "bots/bot.json": { name: "{owner}-bot" },
+  "repository-settings.json": { repository: { allow_auto_merge: true } },
+  "rulesets/main.json":
+    '{"$schema":"ruleset.json","name":"main","enforcement":"active","rules":[{"type":"deletion"},{"type":"creation"}]}',
+  "rulesets/old.json": { name: "old" },
+  "rulesets/tags.json": '{"name":"tags","target":"tag","enforcement":"active"}',
+};
+
+const routeMap: Record<string, FakeRoute> = {
+  "GET apps/owner-bot": {
+    body: { client_id: "client", id: 42, owner: { login: "owner" } },
+  },
+  "GET repos/owner/name/rulesets": {
+    body: [
+      { id: 1, name: "main", source_type: "Repository" },
+      { id: 2, name: "tags", source_type: "Repository" },
+      { id: 3, name: "Release branches", source_type: "Repository" },
+    ],
+  },
+  "GET repos/owner/name/rulesets/1": {
+    body: {
+      _links: {},
+      enforcement: "active",
+      id: 1,
+      name: "main",
+      rules: [
+        { type: "creation" },
+        { type: "non_fast_forward" },
+        { type: "deletion" },
+      ],
+      target: "branch",
+    },
+  },
+  "GET repos/owner/name/rulesets/2": {
+    body: { enforcement: "active", id: 2, name: "tags", target: "tag" },
+  },
+  "GET repos/owner/name/rulesets/3": {
+    body: {
+      bypass_actors: [
+        { actor_id: 42, actor_type: "Integration", bypass_mode: "always" },
+      ],
+      enforcement: "active",
+      id: 3,
+      name: "Release branches",
+      target: "branch",
+    },
+  },
+};
+
+async function pull(
+  directory: string,
+  routes: Record<string, FakeRoute>,
+  {
+    dryRun = false,
+    repository = { allow_auto_merge: true },
+  }: { dryRun?: boolean; repository?: Record<string, unknown> } = {},
+) {
+  const { fetch, requestList } = createFakeFetch(routes);
+  const { lineList, reporter } = createRecordingReporter();
+  await pullSetup({
+    dryRun,
+    github: createGitHub({
+      apiUrl: "https://api.test",
+      fetch,
+      readOnly: true,
+      serverUrl: "https://github.test",
+      token: "token",
+    }),
+    reporter,
+    repository,
+    setup: await readSetup(directory),
+    target: { fullName: "owner/name", isOrganization: false, owner: "owner" },
+  });
+  return { lineList, requestList };
+}
+
+async function readJson(path: string): Promise<Record<string, unknown>> {
+  return JSON.parse(await readFile(path, "utf8")) as Record<string, unknown>;
+}
+
+test("writes each ruleset to the file that describes it or to a new one, and deletes the files of the others", async () => {
+  const directory = await createTempDirectory(fileMap);
+  const { lineList, requestList } = await pull(directory, routeMap);
+  expect(changeList(requestList)).toEqual([]);
+  expect(lineList).toEqual([
+    `change: Updated ${directory}/rulesets/main.json from the main ruleset, changing rules, target`,
+    `change: Deleted ${directory}/rulesets/old.json, since owner/name has no old ruleset`,
+    `change: Created ${directory}/rulesets/release-branches.json from the Release branches ruleset`,
+  ]);
+  expect(await readdir(`${directory}/rulesets`)).toEqual([
+    "main.json",
+    "release-branches.json",
+    "tags.json",
+  ]);
+  const main = await readJson(`${directory}/rulesets/main.json`);
+  expect(Object.keys(main)).toEqual([
+    "$schema",
+    "name",
+    "enforcement",
+    "rules",
+    "target",
+  ]);
+  expect(main).toEqual({
+    $schema: "ruleset.json",
+    enforcement: "active",
+    name: "main",
+    rules: [
+      { type: "deletion" },
+      { type: "creation" },
+      { type: "non_fast_forward" },
+    ],
+    target: "branch",
+  });
+  const release = await readJson(`${directory}/rulesets/release-branches.json`);
+  expect(Object.keys(release)).toEqual([
+    "$schema",
+    "name",
+    "target",
+    "enforcement",
+    "bypass_actors",
+  ]);
+  expect(release).toEqual({
+    $schema: `${LATEST_SCHEMAS}/ruleset.json`,
+    bypass_actors: [
+      { actor_type: "Integration", bot: "bot", bypass_mode: "always" },
+    ],
+    enforcement: "active",
+    name: "Release branches",
+    target: "branch",
+  });
+  expect(await readFile(`${directory}/rulesets/tags.json`, "utf8")).toBe(
+    fileMap["rulesets/tags.json"],
+  );
+  expect(await pull(directory, routeMap)).toMatchObject({ lineList: [] });
+});
+
+test("shows what a dry run would write, with the diff from each file to GitHub, without writing", async () => {
+  const directory = await createTempDirectory(fileMap);
+  const { lineList } = await pull(directory, routeMap, { dryRun: true });
+  expect(lineList.filter((line) => line.startsWith("change: "))).toEqual([
+    `change: Would update ${directory}/rulesets/main.json from the main ruleset, changing rules, target`,
+    `change: Would delete ${directory}/rulesets/old.json, since owner/name has no old ruleset`,
+    `change: Would create ${directory}/rulesets/release-branches.json from the Release branches ruleset`,
+  ]);
+  expect(lineList).toEqual(
+    expect.arrayContaining([
+      `--- ${directory}/rulesets/main.json`,
+      "+++ GitHub",
+      '+      "type": "non_fast_forward"',
+      '+  "target": "branch"',
+      `--- ${directory}/rulesets/old.json`,
+      "+++ /dev/null",
+      '-  "name": "old"',
+      "--- /dev/null",
+      '+      "bot": "bot",',
+    ]),
+  );
+  expect(await readdir(`${directory}/rulesets`)).toEqual([
+    "main.json",
+    "old.json",
+    "tags.json",
+  ]);
+  expect(await readFile(`${directory}/rulesets/main.json`, "utf8")).toBe(
+    fileMap["rulesets/main.json"],
+  );
+});
+
+test("updates the settings that repository-settings.json sets, and no others", async () => {
+  const directory = await createTempDirectory({
+    "repository-settings.json":
+      '{"$schema":"settings.json","vulnerability_alerts":true,"repository":{"allow_auto_merge":true},"pages":{"build_type":"workflow"}}',
+  });
+  const { lineList, requestList } = await pull(
+    directory,
+    { "GET repos/owner/name/rulesets": { body: [] } },
+    { repository: { allow_auto_merge: false, allow_squash_merge: true } },
+  );
+  expect(lineList).toEqual([
+    `change: Updated ${directory}/repository-settings.json from the settings of owner/name, changing vulnerability_alerts, repository, pages`,
+  ]);
+  expect(requestList.map(({ path }) => path)).toEqual([
+    "repos/owner/name/rulesets",
+    "repos/owner/name/vulnerability-alerts",
+    "repos/owner/name/pages",
+  ]);
+  const settings = await readJson(`${directory}/repository-settings.json`);
+  expect(Object.keys(settings)).toEqual([
+    "$schema",
+    "vulnerability_alerts",
+    "repository",
+  ]);
+  expect(settings).toEqual({
+    $schema: "settings.json",
+    repository: { allow_auto_merge: false },
+    vulnerability_alerts: false,
+  });
+});
+
+test("writes the settings of the README's example when repository-settings.json is missing", async () => {
+  const directory = await createTempDirectory({});
+  const { lineList } = await pull(
+    directory,
+    {
+      "GET repos/owner/name/actions/permissions/workflow": {
+        body: {
+          can_approve_pull_request_reviews: false,
+          default_workflow_permissions: "read",
+        },
+      },
+      "GET repos/owner/name/automated-security-fixes": {
+        body: { enabled: true, paused: false },
+      },
+      "GET repos/owner/name/pages": {
+        body: {
+          build_type: "legacy",
+          html_url: "https://owner.github.io/name/",
+          source: { branch: "main", path: "/" },
+        },
+      },
+      "GET repos/owner/name/rulesets": { body: [] },
+      "GET repos/owner/name/vulnerability-alerts": { status: 204 },
+    },
+    {
+      repository: {
+        allow_auto_merge: true,
+        allow_merge_commit: false,
+        allow_rebase_merge: false,
+        allow_squash_merge: true,
+        delete_branch_on_merge: true,
+        full_name: "owner/name",
+      },
+    },
+  );
+  expect(lineList).toEqual([
+    `change: Created ${directory}/repository-settings.json from the settings of owner/name`,
+  ]);
+  const settings = await readJson(`${directory}/repository-settings.json`);
+  expect(Object.keys(settings)).toEqual([
+    "$schema",
+    "repository",
+    "workflow_permissions",
+    "vulnerability_alerts",
+    "automated_security_fixes",
+    "pages",
+  ]);
+  expect(settings).toEqual({
+    $schema: `${LATEST_SCHEMAS}/repository-settings.json`,
+    automated_security_fixes: true,
+    pages: { build_type: "legacy", source: { branch: "main", path: "/" } },
+    repository: {
+      allow_auto_merge: true,
+      allow_merge_commit: false,
+      allow_rebase_merge: false,
+      allow_squash_merge: true,
+      delete_branch_on_merge: true,
+    },
+    vulnerability_alerts: true,
+    workflow_permissions: {
+      can_approve_pull_request_reviews: false,
+      default_workflow_permissions: "read",
+    },
+  });
+});
+
+test("names the file of a new ruleset after it, unless another ruleset still holds that name", async () => {
+  const directory = await createTempDirectory({
+    "repository-settings.json": { repository: { allow_auto_merge: true } },
+    "rulesets/main.json": { name: "main" },
+    "rulesets/release.json": { name: "release" },
+  });
+  const { lineList } = await pull(directory, {
+    "GET repos/owner/name/rulesets": {
+      body: [
+        { id: 1, name: "main" },
+        { id: 2, name: "Main" },
+        { id: 3, name: "Release" },
+        { id: 4, name: "🚀" },
+      ],
+    },
+    "GET repos/owner/name/rulesets/1": { body: { id: 1, name: "main" } },
+    "GET repos/owner/name/rulesets/2": { body: { id: 2, name: "Main" } },
+    "GET repos/owner/name/rulesets/3": { body: { id: 3, name: "Release" } },
+    "GET repos/owner/name/rulesets/4": { body: { id: 4, name: "🚀" } },
+  });
+  expect(lineList).toEqual([
+    `change: Created ${directory}/rulesets/main-2.json from the Main ruleset`,
+    `change: Updated ${directory}/rulesets/release.json from the Release ruleset, changing name`,
+    `change: Created ${directory}/rulesets/ruleset.json from the 🚀 ruleset`,
+  ]);
+  expect(await readdir(`${directory}/rulesets`)).toEqual([
+    "main-2.json",
+    "main.json",
+    "release.json",
+    "ruleset.json",
+  ]);
+});

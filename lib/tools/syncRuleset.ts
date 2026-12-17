@@ -1,10 +1,11 @@
 import type {
   GitHub,
+  GitHubRuleset,
   Reporter,
   Ruleset,
-  RulesetSummary,
   Target,
 } from "../types.ts";
+import { alignActual } from "./alignActual.ts";
 import { differenceList } from "./differenceList.ts";
 import { diffLineList } from "./diffLineList.ts";
 
@@ -13,7 +14,10 @@ export interface RulesetSync {
    * Reports the change without making it, with the diff between GitHub's ruleset and the file's.
    */
   dryRun?: boolean;
-  existingList: RulesetSummary[];
+  /**
+   * The ruleset of the same name on GitHub, missing when the repository has none.
+   */
+  existing?: GitHubRuleset;
   github: GitHub;
   path: string;
   reporter: Reporter;
@@ -26,7 +30,7 @@ export interface RulesetSync {
  */
 export async function syncRuleset({
   dryRun = false,
-  existingList,
+  existing,
   github,
   path,
   reporter,
@@ -34,12 +38,11 @@ export async function syncRuleset({
   target,
 }: RulesetSync): Promise<void> {
   const basePath = `repos/${target.fullName}/rulesets`;
-  const existing = existingList.find(({ name }) => name === ruleset.name);
   if (existing === undefined) {
     if (dryRun) {
       reporter.change(
         `Would create the ${ruleset.name} ruleset from ${path}`,
-        diffLineList({ expected: ruleset, path }),
+        diffLineList({ after: { label: path, value: ruleset } }),
       );
       return;
     }
@@ -47,11 +50,7 @@ export async function syncRuleset({
     reporter.change(`Created the ${ruleset.name} ruleset from ${path}`);
     return;
   }
-  const current = await github.request<Record<string, unknown>>(
-    "GET",
-    `${basePath}/${existing.id}`,
-  );
-  const changeList = differenceList(ruleset, current);
+  const changeList = differenceList(ruleset, existing);
   if (changeList.length === 0) {
     return;
   }
@@ -59,7 +58,10 @@ export async function syncRuleset({
   if (dryRun) {
     reporter.change(
       `Would update the ${ruleset.name} ruleset from ${path}, changing ${changedKeys}`,
-      diffLineList({ actual: current, expected: ruleset, path }),
+      diffLineList({
+        after: { label: path, value: ruleset },
+        before: { label: "GitHub", value: alignActual(existing, ruleset) },
+      }),
     );
     return;
   }

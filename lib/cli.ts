@@ -1,20 +1,13 @@
 #!/usr/bin/env node
-import { readFile } from "node:fs/promises";
 import process from "node:process";
 import { parseArgs } from "node:util";
 
-import { errorMessage, helpText, syncRepository } from "./tools.ts";
-
-async function readVersion(): Promise<string> {
-  try {
-    const { version } = JSON.parse(
-      await readFile(new URL("../package.json", import.meta.url), "utf8"),
-    ) as { version: string };
-    return version;
-  } catch {
-    return "0.0.0";
-  }
-}
+import {
+  errorMessage,
+  helpText,
+  readVersion,
+  syncRepository,
+} from "./tools.ts";
 
 function parseOptions() {
   try {
@@ -23,6 +16,7 @@ function parseOptions() {
         "dry-run": { type: "boolean" },
         help: { short: "h", type: "boolean" },
         "private-key": { multiple: true, type: "string" },
+        pull: { type: "boolean" },
         repository: { type: "string" },
       },
     }).values;
@@ -43,6 +37,7 @@ if (options === undefined) {
     await syncRepository({
       dryRun: options["dry-run"],
       privateKeyList: options["private-key"],
+      pull: options.pull,
       repository: options.repository,
     });
   } catch (error) {
