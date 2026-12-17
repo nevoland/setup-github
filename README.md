@@ -148,6 +148,7 @@ Without a `.github/bots` folder, `--bots` stops rather than delete every bot.
 | `vulnerability_alerts`     | `true` or `false`: [Dependabot alerts](https://docs.github.com/en/rest/repos/repos#enable-vulnerability-alerts)                                                                                            |
 | `automated_security_fixes` | `true` or `false`: [Dependabot security updates](https://docs.github.com/en/rest/repos/repos#enable-dependabot-security-updates)                                                                           |
 | `pages`                    | [Create](https://docs.github.com/en/rest/pages/pages#create-a-github-pages-site) or [update](https://docs.github.com/en/rest/pages/pages#update-information-about-a-github-pages-site) a GitHub Pages site |
+| `variables`                | [Create](https://docs.github.com/en/rest/actions/variables#create-a-repository-variable) or [update](https://docs.github.com/en/rest/actions/variables#update-a-repository-variable) Actions variables     |
 
 ```json
 {
@@ -165,9 +166,12 @@ Without a `.github/bots` folder, `--bots` stops rather than delete every bot.
   },
   "vulnerability_alerts": true,
   "automated_security_fixes": true,
-  "pages": { "build_type": "workflow" }
+  "pages": { "build_type": "workflow" },
+  "variables": { "PACKAGE_REGISTRY": "https://registry.npmjs.org" }
 }
 ```
+
+`variables` holds the value of each variable for GitHub Actions, keyed by its name in upper case, as GitHub stores it, and workflows read it as `${{ vars.PACKAGE_REGISTRY }}`. The variables of the repository that it doesn't list stay as they are, such as the credentials of bots on a personal account. Anyone who can read the file sees the values, so keep secrets out of it.
 
 ## Sync
 
@@ -213,7 +217,7 @@ A dry run opens no browser to create or delete an app, and can't tell when GitHu
 With `--pull`, `setup-github` makes the files match GitHub instead, and GitHub stays as it is. It turns a setup made on github.com into files, or brings back the changes made there since the last run:
 
 - Rulesets: each ruleset of the repository is written whole to the file that describes it, with the keys and array items of the file first, in its order. A ruleset without a file goes to a new one named after it, such as `.github/rulesets/main.json`, followed by `-2`, `-3`… when that name is taken. A bypass actor that is a GitHub App keeps the `actor_slug` that its file gives it. In a new file, an app that another file names by `actor_slug`, or that the organization installed, is named by its slug, and other apps by their `actor_id`. Each ruleset file whose ruleset the repository doesn't have is deleted. Rulesets inherited from the organization aren't written.
-- Repository settings: the settings that `repository-settings.json` sets take GitHub's values, and settings that it doesn't mention stay out of it. When it's missing, it's created with the settings of the example above. It leaves out `pages` when GitHub Pages is off.
+- Repository settings: the settings that `repository-settings.json` sets take GitHub's values, and settings that it doesn't mention stay out of it. When it's missing, it's created with the settings of the example above. It leaves out `pages` when GitHub Pages is off. Its `variables` list every variable of the repository, those that it lists first, apart from the credentials of bots that it doesn't list: each `<NAME>_CLIENT_ID` variable that goes with a `<NAME>_PRIVATE_KEY` secret.
 
 Bot files are never written, so `--pull` doesn't go with `--bots`.
 
@@ -278,7 +282,7 @@ Each pull request merged into `main`, or into a maintenance branch such as `1.x`
 
 The [package.json](./package.json) stays at version `0.0.0` and flagged `private`. The workflow sets the version and removes the `private` flag at release time only, so the package is never mistakenly published by hand. To enable releases, once per repository:
 
-- Set the `PACKAGE_REGISTRY` repository variable to `https://registry.npmjs.org`.
+- Run `npm run setup:github`, which sets the `PACKAGE_REGISTRY` repository variable to `https://registry.npmjs.org`, from the `variables` of [.github/repository-settings.json](./.github/repository-settings.json).
 - Either [add this repository's `release-publish.yml` workflow as a trusted publisher](https://docs.npmjs.com/trusted-publishers) of the package, or set the `NPM_TOKEN` repository secret to an npm automation token. Trusted publishing only works once the package exists on npm, so publish the first version with a token.
 
 To fix an older version, have an admin create a maintenance branch from its tag (`git switch --create 1.x v1.4.2`, then push it), and open pull requests against it: the `main` and `reviews` rulesets also cover `X.x` and `X.Y.x` branches, which only admins can create or delete. Its versions are published with the `release-1.x` dist-tag, so `latest` keeps pointing to the newest version.

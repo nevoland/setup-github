@@ -15,9 +15,15 @@ const SETTING_TYPE_MAP: Record<keyof RepositorySettings, "boolean" | "object"> =
     automated_security_fixes: "boolean",
     pages: "object",
     repository: "object",
+    variables: "object",
     vulnerability_alerts: "boolean",
     workflow_permissions: "object",
   };
+
+/**
+ * Names that GitHub accepts for a variable, in upper case, as GitHub stores them.
+ */
+const VARIABLE_NAME_PATTERN = /^(?!GITHUB_)[A-Z_][A-Z0-9_]*$/;
 
 interface JsonFile {
   name: string;
@@ -100,6 +106,19 @@ function toBotFile({ name, path, value }: JsonFile): BotFile {
   return { manifest: value as BotManifest, name, path };
 }
 
+function checkVariables(path: string, variables: object): void {
+  Object.entries(variables).forEach(([name, value]) => {
+    if (!VARIABLE_NAME_PATTERN.test(name)) {
+      throw new Error(
+        `${path} sets the "${name}" variable, whose name must only hold upper case letters, digits and underscores, and start with neither a digit nor GITHUB_.`,
+      );
+    }
+    if (typeof value !== "string") {
+      throw new Error(`${path} must set the "${name}" variable to a string.`);
+    }
+  });
+}
+
 function toRepositorySettings({ path, value }: JsonFile): RepositorySettings {
   Object.entries(value).forEach(([key, setting]) => {
     const type = SETTING_TYPE_MAP[key as keyof RepositorySettings];
@@ -112,6 +131,9 @@ function toRepositorySettings({ path, value }: JsonFile): RepositorySettings {
       setting == null || Array.isArray(setting) ? "other" : typeof setting;
     if (actualType !== type) {
       throw new Error(`${path} must set "${key}" to a JSON ${type}.`);
+    }
+    if (key === "variables") {
+      checkVariables(path, setting as object);
     }
   });
   return value as RepositorySettings;

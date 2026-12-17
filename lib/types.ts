@@ -58,6 +58,10 @@ export interface RepositorySettings {
   automated_security_fixes?: boolean;
   pages?: Record<string, unknown>;
   repository?: Record<string, unknown>;
+  /**
+   * Value of each variable of the repository for GitHub Actions, keyed by name, such as `{ "PACKAGE_REGISTRY": "https://registry.npmjs.org" }`.
+   */
+  variables?: Record<string, string>;
   vulnerability_alerts?: boolean;
   workflow_permissions?: Record<string, unknown>;
 }

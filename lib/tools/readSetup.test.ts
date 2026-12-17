@@ -11,6 +11,7 @@ test("reads rulesets and settings without their $schema key, and no bots", async
     "repository-settings.json": {
       $schema: "repository-settings.json",
       repository: { allow_auto_merge: true },
+      variables: { _PRIVATE: "", PACKAGE_REGISTRY: "https://test" },
       vulnerability_alerts: true,
     },
     "rulesets/main.json": { $schema: "ruleset.json", name: "main" },
@@ -24,6 +25,7 @@ test("reads rulesets and settings without their $schema key, and no bots", async
     directory,
     repositorySettings: {
       repository: { allow_auto_merge: true },
+      variables: { _PRIVATE: "", PACKAGE_REGISTRY: "https://test" },
       vulnerability_alerts: true,
     },
     rulesetList: [
@@ -116,6 +118,30 @@ test("rejects invalid files with their path", async () => {
     [
       { "repository-settings.json": { vulnerability_alerts: "yes" } },
       'must set "vulnerability_alerts" to a JSON boolean',
+    ],
+    [
+      { "repository-settings.json": { variables: ["PACKAGE_REGISTRY"] } },
+      'must set "variables" to a JSON object',
+    ],
+    [
+      {
+        "repository-settings.json": {
+          variables: { package_registry: "https://registry.npmjs.org" },
+        },
+      },
+      'sets the "package_registry" variable, whose name must only hold upper case letters',
+    ],
+    [
+      { "repository-settings.json": { variables: { GITHUB_SHA: "sha" } } },
+      'sets the "GITHUB_SHA" variable, whose name',
+    ],
+    [
+      { "repository-settings.json": { variables: { "1ST": "first" } } },
+      'sets the "1ST" variable, whose name',
+    ],
+    [
+      { "repository-settings.json": { variables: { RETRY_COUNT: 3 } } },
+      'must set the "RETRY_COUNT" variable to a string',
     ],
   ];
   await Promise.all(

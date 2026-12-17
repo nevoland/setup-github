@@ -12,5 +12,8 @@
     "default_workflow_permissions": "read"
   },
   "vulnerability_alerts": true,
-  "automated_security_fixes": true
+  "automated_security_fixes": true,
+  "variables": {
+    "PACKAGE_REGISTRY": "https://registry.npmjs.org"
+  }
 }

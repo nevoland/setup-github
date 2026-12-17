@@ -35,6 +35,12 @@ test("reads each section in the structure of the settings file", async () => {
       "GET repos/owner/name/actions/permissions/workflow": {
         body: { default_workflow_permissions: "read" },
       },
+      "GET repos/owner/name/actions/variables": {
+        body: {
+          total_count: 1,
+          variables: [{ name: "PACKAGE_REGISTRY", value: "https://test" }],
+        },
+      },
       "GET repos/owner/name/automated-security-fixes": {
         body: { enabled: true, paused: true },
       },
@@ -47,6 +53,7 @@ test("reads each section in the structure of the settings file", async () => {
       "vulnerability_alerts",
       "automated_security_fixes",
       "pages",
+      "variables",
     ],
   );
   expect(Object.keys(settings)).toEqual([
@@ -55,11 +62,13 @@ test("reads each section in the structure of the settings file", async () => {
     "vulnerability_alerts",
     "automated_security_fixes",
     "pages",
+    "variables",
   ]);
   expect(settings).toEqual({
     automated_security_fixes: true,
     pages: { build_type: "workflow" },
     repository: { allow_auto_merge: true, id: 1 },
+    variables: { PACKAGE_REGISTRY: "https://test" },
     vulnerability_alerts: true,
     workflow_permissions: { default_workflow_permissions: "read" },
   });

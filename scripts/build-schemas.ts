@@ -155,6 +155,8 @@ function rulesetSchema(description: Description): Schema {
 }
 
 function repositorySettingsSchema(description: Description): Schema {
+  const variable = requestBody(description, "actions/create-repo-variable");
+  const variableProperties = variable.properties as Record<string, Schema>;
   return {
     $schema: DRAFT,
     additionalProperties: false,
@@ -179,6 +181,17 @@ function repositorySettingsSchema(description: Description): Schema {
         ...requestBody(description, "repos/update"),
         description:
           "Settings of the repository: the request body of `PATCH /repos/{owner}/{repo}`.",
+      },
+      variables: {
+        additionalProperties: variableProperties.value,
+        description:
+          "Variables of the repository for GitHub Actions, each with its value, keyed by its name in upper case, such as `PACKAGE_REGISTRY`: each one is created with `POST /repos/{owner}/{repo}/actions/variables` when missing, or updated with `PATCH /repos/{owner}/{repo}/actions/variables/{name}` when its value differs. Variables that the file doesn't list stay as they are. Anyone who can read the file sees their values, so keep secrets out of it.",
+        propertyNames: {
+          description:
+            "Name of the variable: upper case letters, digits and underscores, starting with neither a digit nor `GITHUB_`.",
+          pattern: "^(?!GITHUB_)[A-Z_][A-Z0-9_]*$",
+        },
+        type: "object",
       },
       vulnerability_alerts: {
         description: "Turns Dependabot alerts on or off.",

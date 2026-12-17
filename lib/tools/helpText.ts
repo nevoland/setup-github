@@ -18,8 +18,9 @@ Each run makes GitHub match the files, in this order:
                                        differ from their file, with each
                                        "actor_slug" replaced by the "actor_id"
                                        of its GitHub App
-  2. .github/repository-settings.json  Repository settings: applied when they
-                                       differ, others stay as they are
+  2. .github/repository-settings.json  Repository settings and variables:
+                                       applied when they differ, others stay
+                                       as they are
   3. Rulesets of the repository that have no file are deleted.
 
 With --bots, the GitHub Apps of the owner match .github/bots/<name>.json
@@ -39,7 +40,9 @@ With --pull, the files match GitHub instead, and GitHub stays as it is:
                                        it; files of rulesets that GitHub
                                        doesn't have are deleted
   .github/repository-settings.json     The settings it sets, updated, or those
-                                       of the README's example when missing
+                                       of the README's example when missing,
+                                       with every variable of the repository
+                                       but bot credentials in "variables"
 
 Options:
   --repository <owner>/<name>   Repository to sync, instead of GH_REPO or the

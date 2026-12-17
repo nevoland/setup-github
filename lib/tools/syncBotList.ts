@@ -9,10 +9,8 @@ import { manifestFromGitHub } from "./manifestFromGitHub.ts";
 import { mapInSequence } from "./mapInSequence.ts";
 import { replacePlaceholders } from "./replacePlaceholders.ts";
 import { slugify } from "./slugify.ts";
+import { storedCredentialList } from "./storedCredentialList.ts";
 import { syncBot } from "./syncBot.ts";
-
-const CLIENT_ID_SUFFIX = "_CLIENT_ID";
-const PRIVATE_KEY_SUFFIX = "_PRIVATE_KEY";
 
 export interface BotListSync extends Session {
   /**
@@ -196,18 +194,9 @@ export async function syncBotList({
     }
   });
   const nameList = setup.botList.map(({ name }) => credentialNames(name));
-  const absentList = Object.entries(store.variableMap).flatMap(
-    ([variable, clientId]) => {
-      const names = {
-        clientId: variable,
-        privateKey: `${variable.slice(0, -CLIENT_ID_SUFFIX.length)}${PRIVATE_KEY_SUFFIX}`,
-      };
-      return variable.endsWith(CLIENT_ID_SUFFIX) &&
-        store.actionsSecretList.includes(names.privateKey) &&
-        !nameList.some((botNames) => botNames.clientId === variable)
-        ? [{ clientId, names }]
-        : [];
-    },
+  const absentList = storedCredentialList(store).filter(
+    ({ names }) =>
+      !nameList.some((botNames) => botNames.clientId === names.clientId),
   );
   await mapInSequence(absentList, async ({ clientId, names }) => {
     const credentials = `${names.clientId} and ${names.privateKey}`;
