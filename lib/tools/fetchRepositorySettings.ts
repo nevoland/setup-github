@@ -1,8 +1,13 @@
 import type { GitHub, RepositorySettings, Target } from "../types.ts";
 import { fetchVariableMap } from "./fetchVariableMap.ts";
+import { storedCredentialList } from "./storedCredentialList.ts";
 
 export interface RepositorySettingsFetch {
   github: GitHub;
+  /**
+   * Names of the variables that the file lists, which `variables` holds even when they hold the credentials of a bot.
+   */
+  listedVariableList?: readonly string[];
   /**
    * The repository as GitHub returns it, which holds the `repository` settings.
    */
@@ -39,8 +44,27 @@ const SECTION_READER_MAP: SectionReaderMap = {
   repository({ repository }) {
     return Promise.resolve(repository);
   },
-  variables({ github, target }) {
-    return fetchVariableMap(github, `repos/${target.fullName}`);
+  async variables({ github, listedVariableList = [], target }) {
+    const scope = `repos/${target.fullName}`;
+    const [variableMap, actionsSecretList] = await Promise.all([
+      fetchVariableMap(github, scope),
+      github.requestAll<string>(
+        `${scope}/actions/secrets`,
+        (page: { secrets: { name: string }[] }) =>
+          page.secrets.map(({ name }) => name),
+      ),
+    ]);
+    const credentialList = storedCredentialList({
+      actionsSecretList,
+      variableMap,
+    })
+      .map(({ names }) => names.clientId)
+      .filter((name) => !listedVariableList.includes(name));
+    return Object.fromEntries(
+      Object.entries(variableMap).filter(
+        ([name]) => !credentialList.includes(name),
+      ),
+    );
   },
   async vulnerability_alerts({ github, target }) {
     const result = await github.attempt(
@@ -59,7 +83,7 @@ const SECTION_READER_MAP: SectionReaderMap = {
 };
 
 /**
- * Returns GitHub's current settings of the repository for the sections of `sectionList`, in their order, in the structure of `.github/repository-settings.json`: `vulnerability_alerts` and `automated_security_fixes` as `true` or `false`, no `pages` when GitHub Pages is off, and every variable of the repository in `variables`. Each section holds every field that GitHub returns, which comparing it with the file or `alignActual` narrows down to the keys that the file sets.
+ * Returns GitHub's current settings of the repository for the sections of `sectionList`, in their order, in the structure of `.github/repository-settings.json`: `vulnerability_alerts` and `automated_security_fixes` as `true` or `false`, no `pages` when GitHub Pages is off, and in `variables` every variable of the repository, apart from the credentials of bots that `listedVariableList` doesn't name: each `<NAME>_CLIENT_ID` variable that goes with a `<NAME>_PRIVATE_KEY` secret, which `--bots` manages. Each section holds every field that GitHub returns, which comparing it with the file or `alignActual` narrows down to the keys that the file sets.
  */
 export async function fetchRepositorySettings({
   sectionList,

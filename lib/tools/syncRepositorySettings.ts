@@ -1,5 +1,5 @@
 import type { GitHub, Reporter, RepositorySettings, Target } from "../types.ts";
-import { alignActual } from "./alignActual.ts";
+import { alignSettings } from "./alignSettings.ts";
 import { differenceList } from "./differenceList.ts";
 import { diffLineList } from "./diffLineList.ts";
 import { fetchRepositorySettings } from "./fetchRepositorySettings.ts";
@@ -31,6 +31,10 @@ interface SectionWrite {
    */
   actual: RepositorySettings;
   github: GitHub;
+  /**
+   * Path of the settings file.
+   */
+  path: string;
   reporter: Reporter;
   settings: RepositorySettings;
   target: Target;
@@ -47,6 +51,20 @@ const SECTION_LIST: (keyof RepositorySettings)[] = [
   "pages",
   "variables",
 ];
+
+/**
+ * Tells whether GitHub's section `key` matches the file's: `variables` holds the same variables as the file, and the other sections hold at least what the file sets.
+ */
+function sectionMatches(
+  key: keyof RepositorySettings,
+  settings: RepositorySettings,
+  actual: RepositorySettings,
+): boolean {
+  return key === "variables"
+    ? matches(settings.variables, actual.variables) &&
+        matches(actual.variables, settings.variables)
+    : matches(settings[key], actual[key]);
+}
 
 function describe(changeList: [string, unknown][]): string {
   return changeList
@@ -101,31 +119,38 @@ const SECTION_WRITER_MAP: Record<
     );
     reporter.change(`Set ${describe(changeList)}`);
   },
-  async variables({ actual, github, reporter, settings, target }) {
+  async variables({ actual, github, path, reporter, settings, target }) {
     const { variables: actualMap = {} } = actual;
     const { variables: expectedMap = {} } = settings;
+    const variablesPath = `repos/${target.fullName}/actions/variables`;
     await mapInSequence(
       differenceList(expectedMap, actualMap),
       async ([name, value]) => {
         if (Object.hasOwn(actualMap, name)) {
-          await github.request(
-            "PATCH",
-            `repos/${target.fullName}/actions/variables/${name}`,
-            { name, value },
-          );
+          await github.request("PATCH", `${variablesPath}/${name}`, {
+            name,
+            value,
+          });
           reporter.change(
             `Set the ${name} variable to ${JSON.stringify(value)}`,
           );
         } else {
-          await github.request(
-            "POST",
-            `repos/${target.fullName}/actions/variables`,
-            { name, value },
-          );
+          await github.request("POST", variablesPath, { name, value });
           reporter.change(
             `Created the ${name} variable, set to ${JSON.stringify(value)}`,
           );
         }
+      },
+    );
+    await mapInSequence(
+      Object.keys(actualMap).filter(
+        (name) => !Object.hasOwn(expectedMap, name),
+      ),
+      async (name) => {
+        await github.request("DELETE", `${variablesPath}/${name}`);
+        reporter.change(
+          `Deleted the ${name} variable, which ${path} doesn't list`,
+        );
       },
     );
   },
@@ -158,7 +183,7 @@ const SECTION_WRITER_MAP: Record<
 };
 
 /**
- * Applies the repository settings that differ from the current ones, in this order: `repository`, `workflow_permissions`, `vulnerability_alerts`, `automated_security_fixes`, `pages` and `variables`, which creates or updates each variable that differs. Settings that `settings` doesn't mention stay as they are, variables included, and Dependabot security updates that are already on aren't turned on again, which would wake a paused Dependabot. A dry run applies none, and reports the diff between GitHub's settings and the file instead, when they differ.
+ * Applies the repository settings that differ from the current ones, in this order: `repository`, `workflow_permissions`, `vulnerability_alerts`, `automated_security_fixes`, `pages` and `variables`. Settings that `settings` doesn't mention stay as they are, and Dependabot security updates that are already on aren't turned on again, which would wake a paused Dependabot. `variables` makes the variables of the repository match it exactly: each one it lists is created or updated, and each other one is deleted, apart from the credentials of bots that it doesn't list, which `--bots` manages. A dry run applies none, and reports the diff between GitHub's settings and the file instead, when they differ.
  */
 export async function syncRepositorySettings({
   current,
@@ -172,25 +197,34 @@ export async function syncRepositorySettings({
   const sectionList = SECTION_LIST.filter((key) => settings[key] !== undefined);
   const actual = await fetchRepositorySettings({
     github,
+    listedVariableList: Object.keys(settings.variables ?? {}),
     repository: current,
     sectionList,
     target,
   });
+  const changedList = sectionList.filter(
+    (key) => !sectionMatches(key, settings, actual),
+  );
   if (dryRun) {
-    if (!matches(settings, actual)) {
+    if (changedList.length > 0) {
       reporter.change(
         `Would update the settings of ${target.fullName} from ${path}`,
         diffLineList({
           after: { label: path, value: settings },
-          before: { label: "GitHub", value: alignActual(actual, settings) },
+          before: { label: "GitHub", value: alignSettings(actual, settings) },
         }),
       );
     }
     return;
   }
-  await mapInSequence(
-    sectionList.filter((key) => !matches(settings[key], actual[key])),
-    (key) =>
-      SECTION_WRITER_MAP[key]({ actual, github, reporter, settings, target }),
+  await mapInSequence(changedList, (key) =>
+    SECTION_WRITER_MAP[key]({
+      actual,
+      github,
+      path,
+      reporter,
+      settings,
+      target,
+    }),
   );
 }

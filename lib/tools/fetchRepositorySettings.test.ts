@@ -13,6 +13,7 @@ const target = {
 async function fetchSettings(
   routeMap: Record<string, FakeRoute>,
   sectionList: Parameters<typeof fetchRepositorySettings>[0]["sectionList"],
+  listedVariableList?: string[],
 ) {
   const { fetch, requestList } = createFakeFetch(routeMap);
   const settings = await fetchRepositorySettings({
@@ -22,6 +23,7 @@ async function fetchSettings(
       serverUrl: "https://github.test",
       token: "token",
     }),
+    listedVariableList,
     repository: { allow_auto_merge: true, id: 1 },
     sectionList,
     target,
@@ -34,6 +36,9 @@ test("reads each section in the structure of the settings file", async () => {
     {
       "GET repos/owner/name/actions/permissions/workflow": {
         body: { default_workflow_permissions: "read" },
+      },
+      "GET repos/owner/name/actions/secrets": {
+        body: { secrets: [], total_count: 0 },
       },
       "GET repos/owner/name/actions/variables": {
         body: {
@@ -89,4 +94,41 @@ test("leaves out GitHub Pages when off, and reads only the requested sections", 
     "repos/owner/name/pages",
     "repos/owner/name/vulnerability-alerts",
   ]);
+});
+
+test("leaves out of the variables the credentials of bots that the file doesn't list", async () => {
+  const { settings } = await fetchSettings(
+    {
+      "GET repos/owner/name/actions/secrets": {
+        body: {
+          secrets: [
+            { name: "BOT_PRIVATE_KEY" },
+            { name: "NPM_TOKEN" },
+            { name: "RELEASE_BOT_PRIVATE_KEY" },
+          ],
+          total_count: 3,
+        },
+      },
+      "GET repos/owner/name/actions/variables": {
+        body: {
+          total_count: 4,
+          variables: [
+            { name: "BOT_CLIENT_ID", value: "client" },
+            { name: "OAUTH_CLIENT_ID", value: "oauth" },
+            { name: "PACKAGE_REGISTRY", value: "https://test" },
+            { name: "RELEASE_BOT_CLIENT_ID", value: "release-client" },
+          ],
+        },
+      },
+    },
+    ["variables"],
+    ["RELEASE_BOT_CLIENT_ID"],
+  );
+  expect(settings).toEqual({
+    variables: {
+      OAUTH_CLIENT_ID: "oauth",
+      PACKAGE_REGISTRY: "https://test",
+      RELEASE_BOT_CLIENT_ID: "release-client",
+    },
+  });
 });
