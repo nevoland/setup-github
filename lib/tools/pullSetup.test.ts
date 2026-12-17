@@ -9,6 +9,7 @@ import {
 } from "../../test/createFakeFetch.ts";
 import { createRecordingReporter } from "../../test/createRecordingReporter.ts";
 import { createTempDirectory } from "../../test/createTempDirectory.ts";
+import type { Target } from "../types.ts";
 import { createGitHub } from "./createGitHub.ts";
 import { pullSetup } from "./pullSetup.ts";
 import { readSetup } from "./readSetup.ts";
@@ -20,12 +21,18 @@ const LATEST_SCHEMAS =
  * Files described in an order that a literal would sort, as GitHub's rulesets would be written by hand.
  */
 const fileMap = {
-  "bots/bot.json": { name: "{owner}-bot" },
   "repository-settings.json": { repository: { allow_auto_merge: true } },
   "rulesets/main.json":
     '{"$schema":"ruleset.json","name":"main","enforcement":"active","rules":[{"type":"deletion"},{"type":"creation"}]}',
   "rulesets/old.json": { name: "old" },
-  "rulesets/tags.json": '{"name":"tags","target":"tag","enforcement":"active"}',
+  "rulesets/tags.json":
+    '{"name":"tags","target":"tag","enforcement":"active","bypass_actors":[{"actor_slug":"{owner}-bot","actor_type":"Integration","bypass_mode":"always"}]}',
+};
+
+const personal: Target = {
+  fullName: "owner/name",
+  isOrganization: false,
+  owner: "owner",
 };
 
 const routeMap: Record<string, FakeRoute> = {
@@ -54,7 +61,15 @@ const routeMap: Record<string, FakeRoute> = {
     },
   },
   "GET repos/owner/name/rulesets/2": {
-    body: { enforcement: "active", id: 2, name: "tags", target: "tag" },
+    body: {
+      bypass_actors: [
+        { actor_id: 42, actor_type: "Integration", bypass_mode: "always" },
+      ],
+      enforcement: "active",
+      id: 2,
+      name: "tags",
+      target: "tag",
+    },
   },
   "GET repos/owner/name/rulesets/3": {
     body: {
@@ -75,7 +90,12 @@ async function pull(
   {
     dryRun = false,
     repository = { allow_auto_merge: true },
-  }: { dryRun?: boolean; repository?: Record<string, unknown> } = {},
+    target = personal,
+  }: {
+    dryRun?: boolean;
+    repository?: Record<string, unknown>;
+    target?: Target;
+  } = {},
 ) {
   const { fetch, requestList } = createFakeFetch(routes);
   const { lineList, reporter } = createRecordingReporter();
@@ -91,7 +111,7 @@ async function pull(
     reporter,
     repository,
     setup: await readSetup(directory),
-    target: { fullName: "owner/name", isOrganization: false, owner: "owner" },
+    target,
   });
   return { lineList, requestList };
 }
@@ -144,7 +164,11 @@ test("writes each ruleset to the file that describes it or to a new one, and del
   expect(release).toEqual({
     $schema: `${LATEST_SCHEMAS}/ruleset.json`,
     bypass_actors: [
-      { actor_type: "Integration", bot: "bot", bypass_mode: "always" },
+      {
+        actor_slug: "{owner}-bot",
+        actor_type: "Integration",
+        bypass_mode: "always",
+      },
     ],
     enforcement: "active",
     name: "Release branches",
@@ -174,7 +198,7 @@ test("shows what a dry run would write, with the diff from each file to GitHub, 
       "+++ /dev/null",
       '-  "name": "old"',
       "--- /dev/null",
-      '+      "bot": "bot",',
+      '+      "actor_slug": "{owner}-bot",',
     ]),
   );
   expect(await readdir(`${directory}/rulesets`)).toEqual([
@@ -315,4 +339,80 @@ test("names the file of a new ruleset after it, unless another ruleset still hol
     "release.json",
     "ruleset.json",
   ]);
+});
+
+test("keeps the actor_id that a file gives a GitHub App, and names the apps that the organization installed by their slug in a new file", async () => {
+  const integration = { actor_type: "Integration", bypass_mode: "always" };
+  const main =
+    '{"name":"main","bypass_actors":[{"actor_id":42,"actor_type":"Integration","bypass_mode":"always"}]}';
+  const directory = await createTempDirectory({
+    "repository-settings.json": { repository: { allow_auto_merge: true } },
+    "rulesets/main.json": main,
+  });
+  const { lineList } = await pull(
+    directory,
+    {
+      "GET orgs/owner/installations": {
+        body: { installations: [{ app_id: 42, app_slug: "owner-bot" }] },
+      },
+      "GET repos/owner/name/rulesets": {
+        body: [
+          { id: 1, name: "main" },
+          { id: 2, name: "release" },
+        ],
+      },
+      "GET repos/owner/name/rulesets/1": {
+        body: {
+          bypass_actors: [{ ...integration, actor_id: 42 }],
+          id: 1,
+          name: "main",
+        },
+      },
+      "GET repos/owner/name/rulesets/2": {
+        body: {
+          bypass_actors: [
+            { ...integration, actor_id: 42 },
+            { ...integration, actor_id: 7 },
+          ],
+          id: 2,
+          name: "release",
+        },
+      },
+    },
+    { target: { ...personal, isOrganization: true } },
+  );
+  expect(lineList).toEqual([
+    `change: Created ${directory}/rulesets/release.json from the release ruleset`,
+  ]);
+  expect(await readFile(`${directory}/rulesets/main.json`, "utf8")).toBe(main);
+  expect(await readJson(`${directory}/rulesets/release.json`)).toMatchObject({
+    bypass_actors: [
+      { ...integration, actor_slug: "owner-bot" },
+      { ...integration, actor_id: 7 },
+    ],
+  });
+});
+
+test("names the GitHub Apps of a new file by their identifier when the installations of the organization can't be read", async () => {
+  const directory = await createTempDirectory({
+    "repository-settings.json": { repository: { allow_auto_merge: true } },
+  });
+  const bypassActor = {
+    actor_id: 42,
+    actor_type: "Integration",
+    bypass_mode: "always",
+  };
+  await pull(
+    directory,
+    {
+      "GET repos/owner/name/rulesets": { body: [{ id: 1, name: "release" }] },
+      "GET repos/owner/name/rulesets/1": {
+        body: { bypass_actors: [bypassActor], id: 1, name: "release" },
+      },
+    },
+    { target: { ...personal, isOrganization: true } },
+  );
+  expect(await readJson(`${directory}/rulesets/release.json`)).toMatchObject({
+    bypass_actors: [bypassActor],
+  });
 });

@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "additionalProperties": false,
-  "description": "A bot of the repository, synced by setup-github: the manifest of the GitHub App that setup-github creates when it's missing. Its strings may hold the `{owner}` placeholder, and setup-github sets its `redirect_url`.",
+  "description": "A bot of the owner, synced by setup-github --bots: the manifest of the GitHub App that setup-github creates when it's missing, and creates again when it differs from the file. Its strings may hold the `{owner}` placeholder, and setup-github sets its `redirect_url`.",
   "properties": {
     "$schema": {
       "description": "Address of this file's JSON Schema, for editors: setup-github removes it before sending the file to GitHub.",

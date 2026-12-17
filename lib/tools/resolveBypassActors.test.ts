@@ -14,54 +14,53 @@ const file = {
   ruleset: {
     bypass_actors: [
       { actor_id: 5, actor_type: "RepositoryRole", bypass_mode: "always" },
-      { actor_type: "Integration", bot: "bot", bypass_mode: "exempt" },
+      {
+        actor_slug: "{owner}-bot",
+        actor_type: "Integration",
+        bypass_mode: "exempt",
+      },
+      { actor_slug: "renovate", bypass_mode: "always" },
     ],
     name: "reviews",
   },
 };
 
-test("replaces bots with their app identifier", () => {
-  expect(
-    resolveBypassActors(file, {
-      appMap: { bot: { appId: 42, clientId: "client", slug: "owner-bot" } },
-      directory: ".github",
-      target,
-    }).bypass_actors,
-  ).toEqual([
+const appMap = {
+  "{owner}-bot": { appId: 42, clientId: "client", slug: "owner-bot" },
+  renovate: { appId: 7, clientId: "other", slug: "renovate" },
+};
+
+test("replaces the slug of each GitHub App with its identifier, in its place", () => {
+  const { bypass_actors: bypassActorList = [] } = resolveBypassActors(file, {
+    appMap,
+    target,
+  });
+  expect(bypassActorList).toEqual([
     { actor_id: 5, actor_type: "RepositoryRole", bypass_mode: "always" },
     { actor_id: 42, actor_type: "Integration", bypass_mode: "exempt" },
+    { actor_id: 7, actor_type: "Integration", bypass_mode: "always" },
   ]);
-});
-
-test("keeps the bot of an app that a dry run didn't create", () => {
-  expect(
-    resolveBypassActors(file, {
-      appMap: { bot: undefined },
-      directory: ".github",
-      target,
-    }).bypass_actors,
-  ).toEqual(file.ruleset.bypass_actors);
+  expect(bypassActorList.map((actor) => Object.keys(actor))).toEqual([
+    ["actor_id", "actor_type", "bypass_mode"],
+    ["actor_id", "actor_type", "bypass_mode"],
+    ["actor_id", "bypass_mode", "actor_type"],
+  ]);
 });
 
 test("keeps rulesets without bypass actors", () => {
   const ruleset = { name: "main" };
   expect(
-    resolveBypassActors(
-      { path: "main.json", ruleset },
-      { appMap: {}, directory: ".github", target },
-    ),
+    resolveBypassActors({ path: "main.json", ruleset }, { appMap, target }),
   ).toBe(ruleset);
 });
 
-test("explains why a bot can't be resolved", () => {
-  expect(() =>
-    resolveBypassActors(file, { appMap: {}, directory: ".github", target }),
-  ).toThrow('names the bot "bot", which has no .github/bots/bot.json file');
+test("explains why a GitHub App can't be found", () => {
   expect(() =>
     resolveBypassActors(file, {
-      appMap: { bot: { clientId: "client", slug: "owner-bot" } },
-      directory: ".github",
+      appMap: { ...appMap, "{owner}-bot": undefined },
       target,
     }),
-  ).toThrow("run setup-github as an owner of owner");
+  ).toThrow(
+    ".github/rulesets/reviews.json names the owner-bot GitHub App, which doesn't exist, or which this account can't see: create it with setup-github --bots, or run setup-github as an owner of owner.",
+  );
 });

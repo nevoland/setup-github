@@ -2,7 +2,7 @@
 
 🐈‍⬛ Sync rulesets, bots and settings of GitHub repositories with JSON files.
 
-Describe the rulesets, bots (GitHub Apps) and settings of a repository in JSON files of its `.github` folder, then run `setup-github`: it makes GitHub match the files, prints each change, and skips what already matches. With `--pull`, it does the reverse: it writes the files from the repository's current setup. It only relies on standard JavaScript and the `node:` modules that Node, Deno and Bun all implement, so it runs on each of them.
+Describe the rulesets and settings of a repository in JSON files of its `.github` folder, then run `setup-github`: it makes GitHub match the files, prints each change, and skips what already matches. With `--pull`, it does the reverse: it writes the files from the repository's current setup. With `--bots`, it syncs the bots (GitHub Apps) of the repository's owner with their files instead. It only relies on standard JavaScript and the `node:` modules that Node, Deno and Bun all implement, so it runs on each of them.
 
 ## Usage
 
@@ -40,11 +40,17 @@ To write the files from the repository's current setup instead, such as a setup 
 npm run setup:github -- --pull
 ```
 
+Bots belong to the owner of the repository rather than to the repository itself, so they sync on their own, with `--bots`, from the repository of your choice where you keep their files (see [Bots](#bots)):
+
+```bash
+npm run setup:github -- --bots
+```
+
 It also runs without an install, with `npx setup-github`, `bunx --bun setup-github` or `deno run -A npm:setup-github`. `setup-github --help` prints a summary of its usage.
 
 ### Access
 
-It needs a token of an admin of the repository, with the `repo` and `workflow` scopes, plus `admin:org` to store the variable and secrets of a bot in an organization. It takes the first one set among:
+It needs a token of an admin of the repository, with the `repo` and `workflow` scopes, plus `admin:org` for `--bots` in an organization, to manage the variables and secrets of the organization. It takes the first one set among:
 
 - the `GH_TOKEN` environment variable
 - the `GITHUB_TOKEN` environment variable
@@ -80,15 +86,21 @@ Each `.github/rulesets/<name>.json` file describes a ruleset of the repository, 
 }
 ```
 
-A bypass actor may name a bot of `.github/bots` by its file name, instead of giving the identifier of its GitHub App, which differs per owner:
+A bypass actor may name a GitHub App by its slug, with `actor_slug`, instead of giving its identifier with `actor_id`. The slug may hold the `{owner}` placeholder, so that the file suits every owner:
 
 ```json
-{ "actor_type": "Integration", "bot": "bot", "bypass_mode": "exempt" }
+{
+  "actor_slug": "{owner}-bot",
+  "actor_type": "Integration",
+  "bypass_mode": "exempt"
+}
 ```
+
+Before sending the ruleset to GitHub, `setup-github` replaces the slug with the identifier of the app. A slug names one app across GitHub, since app names are unique: an app created again under the same name keeps its slug, but gets a new identifier, so run `setup-github` again to update the rulesets that name it. The app has to exist first, created with `--bots` for a bot of the owner, and GitHub only shows a private app to the accounts that manage it, such as the owners of an organization.
 
 ### Bots
 
-Each `.github/bots/<name>.json` file describes a bot: the [manifest of a GitHub App](https://docs.github.com/en/apps/sharing-github-apps/registering-a-github-app-from-a-manifest) owned by the repository's owner. Its strings may hold the `{owner}` placeholder, and `setup-github` sets its `redirect_url` itself:
+Each `.github/bots/<name>.json` file describes a bot: the [manifest of a GitHub App](https://docs.github.com/en/apps/sharing-github-apps/registering-a-github-app-from-a-manifest) owned by the repository's owner. Only `setup-github --bots` reads these files, which list every bot of the owner, so keep them in one repository of your choice, such as `<owner>/<owner>`, with a script that runs `setup-github --bots`. Their strings may hold the `{owner}` placeholder, and `setup-github` sets their `redirect_url` itself:
 
 ```json
 {
@@ -112,11 +124,18 @@ Workflows use a bot through the variable and secret named after its file, in upp
     private-key: ${{ secrets.BOT_PRIVATE_KEY }}
 ```
 
-Both are stored for Actions and for Dependabot, since the workflows that Dependabot starts only see Dependabot secrets. In an organization, they are stored once for all its repositories; otherwise, on the repository.
+Both are stored for Actions and for Dependabot, since the workflows that Dependabot starts only see Dependabot secrets. In an organization, they are stored once for all its repositories, although private repositories can't use them on the GitHub Free plan. On a personal account, they are stored on the repository: run `setup-github --bots` with the same bot files in each repository that uses a bot.
 
-When the GitHub App is missing, `setup-github` creates it from its manifest: it opens a local page in the browser, which posts the manifest to GitHub, where you confirm. GitHub then sends back the app's identifiers and private key, which `setup-github` stores, and the browser goes to the page that installs the app. If the app exists but its private key doesn't reach the repository, generate one on the app's settings page, then store it with `setup-github --private-key bot=<file>`, and delete the file.
+With `--bots`, `setup-github` makes the GitHub Apps of the owner match the files, and leaves the rulesets and settings as they are:
 
-The manifest only serves to create the app: change the permissions of an existing app on its settings page, as GitHub offers no endpoint for that.
+- A missing app is created from its manifest: `setup-github` opens a local page in the browser, which posts the manifest to GitHub, where you confirm. GitHub then sends back the app's identifiers and private key, which `setup-github` stores, and the browser goes to the page that installs the app.
+- An app that differs from its file is created again, as GitHub offers no endpoint to change an app: `setup-github` opens the advanced settings page of the app, where you delete it with "Delete GitHub App", then creates it as above, and stores its new credentials under the same names. Only the fields that GitHub returns count: `name`, `description`, `url`, `default_permissions` and `default_events`, apart from the `metadata` read permission that GitHub gives every app. The app gets a new identifier, so run `setup-github` again in each repository whose rulesets name it.
+- A `<NAME>_CLIENT_ID` variable and `<NAME>_PRIVATE_KEY` secret that no file goes with are deleted when their client identifier is that of an app of the organization, along with that app, in the browser as above, unless another file describes it. On a personal account, whose apps can't be listed, `setup-github` only prints them.
+- When the name in a bot file changes, its new app replaces the one whose credentials it held, which is deleted the same way.
+
+If an app exists but its credentials aren't stored, generate a private key on the app's settings page, then store it with `setup-github --bots --private-key bot=<file>`, and delete the file.
+
+Without a `.github/bots` folder, `--bots` stops rather than delete every bot.
 
 ### Repository settings
 
@@ -154,15 +173,13 @@ The manifest only serves to create the app: change the permissions of an existin
 
 Each run makes GitHub match the files, in this order:
 
-1. Rulesets that name no bot: created, or replaced when they differ from their file.
+1. Rulesets: created, or replaced when they differ from their file.
 2. Repository settings: applied when they differ from the current ones.
-3. Bots: created when missing, and their credentials stored when they don't reach the repository.
-4. Rulesets whose bypass list names a bot.
-5. Rulesets of the repository that have no file: deleted.
+3. Rulesets of the repository that have no file: deleted.
 
-That way, required checks exist before auto-merge turns on, each bot exists before a ruleset refers to it, and no ruleset goes away before its replacement is in place.
+That way, required checks exist before auto-merge turns on, and no ruleset goes away before its replacement is in place. Before any change, it finds the GitHub App that each `actor_slug` names, and stops when one is missing.
 
-Only the keys that a file sets are compared, so the fields that GitHub adds, such as `id` or `_links`, don't count as differences, and settings that `repository-settings.json` doesn't mention stay as they are. Each ruleset that the repository holds without a file is deleted, including one created on github.com, so describe every ruleset in a file, as `--pull` does. Rulesets inherited from the organization stay as they are. GitHub Apps, variables and secrets are never deleted, since every repository of the owner shares them. Dependabot security updates that are already on aren't turned on again, which would wake a paused Dependabot.
+Only the keys that a file sets are compared, so the fields that GitHub adds, such as `id` or `_links`, don't count as differences, and settings that `repository-settings.json` doesn't mention stay as they are. Each ruleset that the repository holds without a file is deleted, including one created on github.com, so describe every ruleset in a file, as `--pull` does. Rulesets inherited from the organization stay as they are. Only `--bots` deletes GitHub Apps, variables and secrets, since every repository of the owner shares them. Dependabot security updates that are already on aren't turned on again, which would wake a paused Dependabot.
 
 ### Dry run
 
@@ -183,17 +200,20 @@ Would update the reviews ruleset from .github/rulesets/reviews.json, changing ru
        }
 ```
 
-The diff compares what a run compares: GitHub's side only keeps the keys that the file sets, in the file's order, and array items pair up whatever their order, so that only what a run would change shows up. Both sides are rendered as indented JSON, so line numbers count lines of that rendering, not of the file. A ruleset to create shows its whole file, and a ruleset to delete shows its content on GitHub, ready to save as a file. `repository-settings.json` shows as a whole, with `vulnerability_alerts` and `automated_security_fixes` as `true` or `false`, and without `pages` when GitHub Pages is off. Bots show as one line each, since their manifest only serves to create them.
+The diff compares what a run compares: GitHub's side only keeps the keys that the file sets, in the file's order, and array items pair up whatever their order, so that only what a run would change shows up. Both sides are rendered as indented JSON, so line numbers count lines of that rendering, not of the file. A ruleset to create shows its whole file, and a ruleset to delete shows its content on GitHub, ready to save as a file. `repository-settings.json` shows as a whole, with `vulnerability_alerts` and `automated_security_fixes` as `true` or `false`, and without `pages` when GitHub Pages is off.
 
-A dry run opens no browser to create a missing bot, and can't tell when GitHub would refuse a change, such as an invalid ruleset, workflow permissions that the organization sets, or GitHub Pages on a plan that lacks it.
+With `--bots --dry-run`, a bot to create shows its whole manifest, a bot to create again shows the fields that GitHub returns, from its app to its file, and an app to delete shows those fields as removed lines.
+
+A dry run opens no browser to create or delete an app, and can't tell when GitHub would refuse a change, such as an invalid ruleset, workflow permissions that the organization sets, or GitHub Pages on a plan that lacks it.
 
 ## Pull
 
 With `--pull`, `setup-github` makes the files match GitHub instead, and GitHub stays as it is. It turns a setup made on github.com into files, or brings back the changes made there since the last run:
 
-- Rulesets: each ruleset of the repository is written whole to the file that describes it, with the keys and array items of the file first, in its order. A ruleset without a file goes to a new one named after it, such as `.github/rulesets/main.json`, followed by `-2`, `-3`… when that name is taken. A bypass actor that is the GitHub App of a bot of `.github/bots` names that bot. Each ruleset file whose ruleset the repository doesn't have is deleted. Rulesets inherited from the organization aren't written.
+- Rulesets: each ruleset of the repository is written whole to the file that describes it, with the keys and array items of the file first, in its order. A ruleset without a file goes to a new one named after it, such as `.github/rulesets/main.json`, followed by `-2`, `-3`… when that name is taken. A bypass actor that is a GitHub App keeps the `actor_slug` that its file gives it. In a new file, an app that another file names by `actor_slug`, or that the organization installed, is named by its slug, and other apps by their `actor_id`. Each ruleset file whose ruleset the repository doesn't have is deleted. Rulesets inherited from the organization aren't written.
 - Repository settings: the settings that `repository-settings.json` sets take GitHub's values, and settings that it doesn't mention stay out of it. When it's missing, it's created with the settings of the example above. It leaves out `pages` when GitHub Pages is off.
-- Bots: their files stay as they are, since their manifest only serves to create the app.
+
+Bot files are never written, so `--pull` doesn't go with `--bots`.
 
 Files that already match GitHub aren't rewritten. Each file keeps its `$schema` key, and a new file gets one. Files are written as JSON indented with 2 spaces: run the project's formatter on them if it formats JSON otherwise.
 
@@ -216,7 +236,7 @@ Would update .github/rulesets/reviews.json from the reviews ruleset, changing ru
        }
 ```
 
-A pull only reads, through a client that refuses every request other than `GET`. It still needs admin access to the repository, since GitHub only shows the bypass list of a ruleset to those who can edit it, and the Dependabot settings to admins. `--private-key` doesn't go with `--pull`, since it stores a private key on GitHub.
+A pull only reads, through a client that refuses every request other than `GET`. It still needs admin access to the repository, since GitHub only shows the bypass list of a ruleset to those who can edit it, and the Dependabot settings to admins.
 
 ## Development
 
@@ -243,7 +263,7 @@ Dependabot looks every week for versions released at least 3 days earlier (its d
 
 Nobody gets notified when the checks of an automated pull request fail, since a bot started them: look at the open pull requests now and then, as Dependabot also pauses itself when its pull requests stay untouched for 90 days.
 
-Nothing merges on its own until `npm run setup:github` has run. The `<owner>-bot` app can write code and workflow files in every repository it is installed on, and, in those whose rulesets let it bypass them, merge without approval and create, move or delete `v*` tags. In an organization, every repository's workflows can read the app's private key, so anyone who can push a workflow to one of them can do the same.
+Nothing merges on its own until the `<owner>-bot` app exists, created with `setup-github --bots` from the bot files of the owner (see [Bots](#bots)), and `npm run setup:github` has run. The `<owner>-bot` app can write code and workflow files in every repository it is installed on, and, in those whose rulesets let it bypass them, merge without approval and create, move or delete `v*` tags. In an organization, every repository's workflows can read the app's private key, so anyone who can push a workflow to one of them can do the same.
 
 ### Automatic release
 

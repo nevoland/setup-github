@@ -29,11 +29,11 @@ test("keeps the keys of a ruleset file, in the order of GitHub's endpoint", () =
   });
 });
 
-test("names the bot of each bypass actor that is its GitHub App", () => {
+test("names by its slug each bypass actor that is a GitHub App of the map", () => {
   const ruleset = rulesetFromGitHub(
     {
       bypass_actors: [
-        { actor_id: 5, actor_type: "RepositoryRole", bypass_mode: "always" },
+        { actor_id: 42, actor_type: "Team", bypass_mode: "always" },
         { actor_id: 42, actor_type: "Integration", bypass_mode: "exempt" },
         { actor_id: 43, actor_type: "Integration", bypass_mode: "always" },
         {
@@ -45,15 +45,15 @@ test("names the bot of each bypass actor that is its GitHub App", () => {
       id: 7,
       name: "reviews",
     },
-    {
-      bot: { appId: 42, clientId: "client", slug: "owner-bot" },
-      missing: undefined,
-      unseen: { clientId: "other", slug: "owner-other" },
-    },
+    { 42: "{owner}-bot" },
   );
   expect(ruleset.bypass_actors).toEqual([
-    { actor_id: 5, actor_type: "RepositoryRole", bypass_mode: "always" },
-    { actor_type: "Integration", bot: "bot", bypass_mode: "exempt" },
+    { actor_id: 42, actor_type: "Team", bypass_mode: "always" },
+    {
+      actor_slug: "{owner}-bot",
+      actor_type: "Integration",
+      bypass_mode: "exempt",
+    },
     { actor_id: 43, actor_type: "Integration", bypass_mode: "always" },
     { actor_id: null, actor_type: "OrganizationAdmin", bypass_mode: "always" },
   ]);

@@ -1,10 +1,4 @@
-import type { App, GitHub, Target } from "../types.ts";
-
-interface AppData {
-  client_id: string;
-  id: number;
-  owner?: { login?: string };
-}
+import type { App, GitHub, GitHubApp, Target } from "../types.ts";
 
 interface InstallationData {
   app_id: number;
@@ -13,7 +7,7 @@ interface InstallationData {
 }
 
 /**
- * Finds the GitHub App of the owner with this slug: through its public page, or else through the installations of the organization.
+ * Finds the GitHub App with this slug, whoever owns it: through its page, which shows a private app only to the accounts that manage it, or else through the installations of the organization.
  */
 export async function findApp({
   github,
@@ -24,12 +18,8 @@ export async function findApp({
   slug: string;
   target: Target;
 }): Promise<App | undefined> {
-  const result = await github.attempt<AppData>("GET", `apps/${slug}`);
-  if (
-    result.data !== undefined &&
-    result.ok &&
-    result.data.owner?.login?.toLowerCase() === target.owner.toLowerCase()
-  ) {
+  const result = await github.attempt<GitHubApp>("GET", `apps/${slug}`);
+  if (result.ok && result.data !== undefined) {
     return { appId: result.data.id, clientId: result.data.client_id, slug };
   }
   if (!target.isOrganization) {
