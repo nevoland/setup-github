@@ -55,8 +55,14 @@ async function readJsonFile(path: string): Promise<JsonFile | undefined> {
   return { name, path, value: parseJson(text, path) };
 }
 
-async function readJsonFolder(path: string): Promise<JsonFile[]> {
-  const nameList = (await readdir(path).catch(orUndefinedWhenMissing)) ?? [];
+/**
+ * Reads the JSON files of a folder, in the order of their names, or returns `undefined` when the folder doesn't exist.
+ */
+async function readJsonFolder(path: string): Promise<JsonFile[] | undefined> {
+  const nameList = await readdir(path).catch(orUndefinedWhenMissing);
+  if (nameList === undefined) {
+    return undefined;
+  }
   const fileList = await Promise.all(
     nameList
       .filter((name) => name.endsWith(".json"))
@@ -77,11 +83,11 @@ function toRulesetFile({ path, value }: JsonFile): RulesetFile {
         (actor) =>
           typeof actor !== "object" ||
           actor == null ||
-          ("bot" in actor && typeof actor.bot !== "string"),
+          ("actor_slug" in actor && typeof actor.actor_slug !== "string"),
       ))
   ) {
     throw new Error(
-      `${path} must list objects in bypass_actors, whose "bot" names a file of .github/bots.`,
+      `${path} must list objects in bypass_actors, whose "actor_slug" is the slug of a GitHub App.`,
     );
   }
   return { path, ruleset: value as Ruleset };
@@ -126,18 +132,34 @@ function checkUniqueNames(rulesetList: RulesetFile[]): void {
 }
 
 /**
- * Reads the setup described in `directory`: `rulesets/*.json`, `bots/*.json` and `repository-settings.json`, each optional, without their `$schema` key.
+ * Reads the setup described in `directory`, without the `$schema` key of each file: `rulesets/*.json` and `repository-settings.json`, both optional, or, with `bots`, only `bots/*.json`, whose folder must exist, since `--bots` deletes the bots that have no file.
  */
-export async function readSetup(directory = ".github"): Promise<Setup> {
-  const [rulesetFileList, botFileList, settingsFile] = await Promise.all([
+export async function readSetup(
+  directory = ".github",
+  { bots = false }: { bots?: boolean } = {},
+): Promise<Setup> {
+  if (bots) {
+    const botFileList = await readJsonFolder(`${directory}/bots`);
+    if (botFileList === undefined) {
+      throw new Error(
+        `${directory}/bots doesn't exist: create it with a file per bot, since --bots deletes the bots that have none.`,
+      );
+    }
+    return {
+      botList: botFileList.map(toBotFile),
+      directory,
+      repositorySettings: undefined,
+      rulesetList: [],
+    };
+  }
+  const [rulesetFileList = [], settingsFile] = await Promise.all([
     readJsonFolder(`${directory}/rulesets`),
-    readJsonFolder(`${directory}/bots`),
     readJsonFile(`${directory}/repository-settings.json`),
   ]);
   const rulesetList = rulesetFileList.map(toRulesetFile);
   checkUniqueNames(rulesetList);
   return {
-    botList: botFileList.map(toBotFile),
+    botList: [],
     directory,
     repositorySettings:
       settingsFile === undefined

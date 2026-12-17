@@ -9,14 +9,19 @@ import { pullSetup } from "./pullSetup.ts";
 import { pushSetup } from "./pushSetup.ts";
 import { readSetup } from "./readSetup.ts";
 import { type ContextOptions, resolveContext } from "./resolveContext.ts";
+import { syncBotList } from "./syncBotList.ts";
 
 export interface SyncOptions extends ContextOptions {
+  /**
+   * Makes the GitHub Apps of the owner match the bot files instead, as `syncBotList` does, and leaves the rulesets and settings as they are.
+   */
+  bots?: boolean;
   /**
    * Folder of the JSON files, `.github` by default.
    */
   directory?: string;
   /**
-   * Changes nothing: reports each change that a run, or a pull, would make, with the diff between GitHub and its file, through a client that refuses every request other than `GET`.
+   * Changes nothing: reports each change that a run, a pull or a bot sync would make, with the diff between GitHub and its file, through a client that refuses every request other than `GET`.
    */
   dryRun?: boolean;
   /**
@@ -28,7 +33,7 @@ export interface SyncOptions extends ContextOptions {
    */
   openBrowser?: (address: string) => void;
   /**
-   * Values of `--private-key`, such as `bot=key.pem`.
+   * Values of `--private-key`, such as `bot=key.pem`, which only go with `bots`.
    */
   privateKeyList?: readonly string[];
   /**
@@ -46,9 +51,10 @@ interface RepositoryData {
 }
 
 /**
- * Makes the GitHub repository match the JSON files of `.github`, as `pushSetup` does, or, with `pull`, makes the files match the repository, as `pullSetup` does. Both first check that the account has admin access to the repository. Returns whether anything changed, or would change in a dry run.
+ * Makes the GitHub repository match the JSON files of `.github`, as `pushSetup` does, or, with `pull`, makes the files match the repository, as `pullSetup` does, or, with `bots`, makes the GitHub Apps of the owner match the bot files, as `syncBotList` does. Each first checks that the account has admin access to the repository. Returns whether anything changed, or would change in a dry run.
  */
 export async function syncRepository({
+  bots = false,
   directory = ".github",
   dryRun = false,
   fetch,
@@ -58,9 +64,14 @@ export async function syncRepository({
   reporter = createReporter(),
   ...contextOptions
 }: SyncOptions = {}): Promise<boolean> {
-  if (pull && privateKeyList.length > 0) {
+  if (bots && pull) {
     throw new Error(
-      "--private-key stores a private key on GitHub, which --pull leaves as it is.",
+      "--pull never writes bot files, so it doesn't go with --bots.",
+    );
+  }
+  if (!bots && privateKeyList.length > 0) {
+    throw new Error(
+      "--private-key stores the private key of a bot, which only --bots syncs.",
     );
   }
   const context = resolveContext(contextOptions);
@@ -69,7 +80,7 @@ export async function syncRepository({
     fetch,
     readOnly: dryRun || pull,
   });
-  const setup = await readSetup(directory);
+  const setup = await readSetup(directory, { bots });
   const privateKeyMap = parsePrivateKeyList(
     privateKeyList,
     setup.botList.map(({ name }) => name),
@@ -85,9 +96,14 @@ export async function syncRepository({
     owner: repository.owner.login,
   };
   // What changes, and what it matches
-  const [changing, source] = pull
-    ? [directory, target.fullName]
-    : [target.fullName, directory];
+  const [changing, source] = bots
+    ? [
+        `the bots of ${target.isOrganization ? target.owner : target.fullName}`,
+        `${directory}/bots`,
+      ]
+    : pull
+      ? [directory, target.fullName]
+      : [target.fullName, directory];
   reporter.info(
     dryRun
       ? `Comparing ${changing} with ${source} (dry run: nothing changes)`
@@ -113,14 +129,17 @@ export async function syncRepository({
     setup,
     target,
   };
-  await (pull
-    ? pullSetup(session)
-    : pushSetup({ ...session, openBrowser, privateKeyMap }));
+  if (bots) {
+    await syncBotList({ ...session, openBrowser, privateKeyMap });
+  } else {
+    await (pull ? pullSetup(session) : pushSetup(session));
+  }
   if (changeCount === 0) {
     reporter.info(`Everything already matches ${source}`);
   } else if (dryRun) {
+    const option = bots ? " --bots" : pull ? " --pull" : "";
     reporter.info(
-      `Nothing changed: run setup-github${pull ? " --pull" : ""} without --dry-run to make these changes`,
+      `Nothing changed: run setup-github${option} without --dry-run to make these changes`,
     );
   }
   return changeCount > 0;

@@ -19,27 +19,23 @@ const organization = {
   owner: "owner",
 };
 
-test("finds an app of the owner through its page", async () => {
+test("finds an app through its page, whoever owns it", async () => {
   const { fetch } = createFakeFetch({
-    "GET apps/owner-bot": {
-      body: { client_id: "client", id: 42, owner: { login: "Owner" } },
+    "GET apps/renovate": {
+      body: { client_id: "client", id: 42, owner: { login: "someone" } },
     },
   });
   expect(
     await findApp({
       github: github(fetch),
-      slug: "owner-bot",
-      target: organization,
+      slug: "renovate",
+      target: { ...organization, isOrganization: false },
     }),
-  ).toEqual({ appId: 42, clientId: "client", slug: "owner-bot" });
+  ).toEqual({ appId: 42, clientId: "client", slug: "renovate" });
 });
 
-test("ignores an app of another owner", async () => {
-  const { fetch } = createFakeFetch({
-    "GET apps/owner-bot": {
-      body: { client_id: "client", id: 42, owner: { login: "someone" } },
-    },
-  });
+test("finds nothing on a personal account when the page is missing", async () => {
+  const { fetch } = createFakeFetch();
   expect(
     await findApp({
       github: github(fetch),

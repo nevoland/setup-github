@@ -124,31 +124,31 @@ function rulesetSchema(description: Description): Schema {
   const bypassActors = properties.bypass_actors as Schema;
   const actor = bypassActors.items as Schema;
   const actorProperties = actor.properties as Record<string, Schema>;
-  const bot: Schema = {
+  const app: Schema = {
     additionalProperties: false,
     description:
-      "A bot of .github/bots, whose GitHub App identifier setup-github fills in.",
+      "A GitHub App named by its slug, whose identifier setup-github fills in.",
     properties: {
-      actor_type: { const: "Integration" },
-      bot: {
+      actor_slug: {
         description:
-          "Name of the bot's file in .github/bots, without its extension, such as `bot` for `.github/bots/bot.json`.",
+          "Slug of the GitHub App, which may hold the `{owner}` placeholder, such as `{owner}-bot`: setup-github replaces it with the `actor_id` of the app.",
         type: "string",
       },
+      actor_type: { const: "Integration" },
       bypass_mode: actorProperties.bypass_mode,
     },
-    required: ["bot"],
+    required: ["actor_slug"],
     type: "object",
   };
   return {
     $schema: DRAFT,
     ...body,
     description:
-      "A ruleset of the repository, synced by setup-github: the request body of GitHub's endpoint that creates a repository ruleset, whose bypass actors may name a bot of .github/bots.",
+      "A ruleset of the repository, synced by setup-github: the request body of GitHub's endpoint that creates a repository ruleset, whose bypass actors may name a GitHub App by its slug.",
     properties: {
       $schema: SCHEMA_PROPERTY,
       ...properties,
-      bypass_actors: { ...bypassActors, items: { anyOf: [actor, bot] } },
+      bypass_actors: { ...bypassActors, items: { anyOf: [actor, app] } },
     },
     title: "setup-github ruleset",
   };
@@ -205,7 +205,7 @@ function botSchema(description: Description): Schema {
     $schema: DRAFT,
     additionalProperties: false,
     description:
-      "A bot of the repository, synced by setup-github: the manifest of the GitHub App that setup-github creates when it's missing. Its strings may hold the `{owner}` placeholder, and setup-github sets its `redirect_url`.",
+      "A bot of the owner, synced by setup-github --bots: the manifest of the GitHub App that setup-github creates when it's missing, and creates again when it differs from the file. Its strings may hold the `{owner}` placeholder, and setup-github sets its `redirect_url`.",
     properties: {
       $schema: SCHEMA_PROPERTY,
       callback_urls: {

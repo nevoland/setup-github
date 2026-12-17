@@ -17,5 +17,5 @@ export function keyRecovery({
   const settings = target.isOrganization
     ? `${serverUrl}/organizations/${target.owner}/settings/apps/${slug}`
     : `${serverUrl}/settings/apps/${slug}`;
-  return `Generate a private key at ${settings}, run setup-github again with \`--private-key ${botName}=<file>\`, then delete the file.`;
+  return `Generate a private key at ${settings}, run \`setup-github --bots --private-key ${botName}=<file>\`, then delete the file.`;
 }

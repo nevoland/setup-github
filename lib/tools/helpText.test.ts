@@ -18,3 +18,7 @@ test("describes the dry run", () => {
 test("describes the pull", () => {
   expect(helpText("1.0.0")).toContain("--pull");
 });
+
+test("describes the bot sync", () => {
+  expect(helpText("1.0.0")).toContain("--bots");
+});

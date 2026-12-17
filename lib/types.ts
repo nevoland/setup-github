@@ -1,15 +1,18 @@
 /**
- * A bypass actor of a ruleset file: GitHub's format, or a bot named by its file in `.github/bots`, such as `{ "actor_type": "Integration", "bot": "bot", "bypass_mode": "exempt" }`.
+ * A bypass actor of a ruleset file: GitHub's format, in which a GitHub App may be named by its slug instead of its identifier, such as `{ "actor_slug": "{owner}-bot", "actor_type": "Integration", "bypass_mode": "exempt" }`.
  */
 export interface BypassActor {
   actor_id?: number | null;
+  /**
+   * Slug of a GitHub App, which may hold the `{owner}` placeholder, replaced by the app's `actor_id` before the ruleset goes to GitHub.
+   */
+  actor_slug?: string;
   actor_type?: string;
-  bot?: string;
   bypass_mode?: string;
 }
 
 /**
- * The content of a ruleset file: the request body of GitHub's endpoint that creates a repository ruleset, whose bypass actors may name bots.
+ * The content of a ruleset file: the request body of GitHub's endpoint that creates a repository ruleset, whose bypass actors may name GitHub Apps by their slug.
  */
 export interface Ruleset {
   [name: string]: unknown;
@@ -59,6 +62,9 @@ export interface RepositorySettings {
   workflow_permissions?: Record<string, unknown>;
 }
 
+/**
+ * The files of the `.github` folder that a run reads: the bot files for `--bots`, or else the rulesets and the repository settings.
+ */
 export interface Setup {
   botList: BotFile[];
   directory: string;
@@ -101,17 +107,49 @@ export interface Session {
 }
 
 /**
- * A GitHub App found on GitHub. Its identifier is unknown when only its client identifier reaches the repository.
+ * A GitHub App found on GitHub.
  */
 export interface App {
-  appId?: number;
+  appId: number;
   clientId: string;
   slug: string;
 }
 
 export interface NewApp extends App {
-  appId: number;
   privateKey: string;
+}
+
+/**
+ * A GitHub App as GitHub returns it, with the only fields of its manifest that GitHub returns: `name`, `description`, `external_url` for `url`, `permissions` for `default_permissions` and `events` for `default_events`.
+ */
+export interface GitHubApp {
+  client_id: string;
+  description?: string | null;
+  events?: string[];
+  external_url?: string | null;
+  id: number;
+  name: string;
+  owner?: { login?: string } | null;
+  permissions?: Record<string, string>;
+  slug: string;
+}
+
+/**
+ * The names of the variables and secrets of the organization, or else of the repository, where the credentials of bots are stored.
+ */
+export interface CredentialStore {
+  /**
+   * Names of the secrets for Actions.
+   */
+  actionsSecretList: string[];
+  /**
+   * Names of the secrets for Dependabot.
+   */
+  dependabotSecretList: string[];
+  /**
+   * Value of each variable for Actions, keyed by name.
+   */
+  variableMap: Record<string, string>;
 }
 
 export interface Reporter {

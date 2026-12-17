@@ -1,9 +1,12 @@
 import { rm } from "node:fs/promises";
 
 import type {
+  App,
   GitHubRuleset,
   Reporter,
   RepositorySettings,
+  Ruleset,
+  RulesetFile,
   Session,
   Target,
 } from "../types.ts";
@@ -11,10 +14,9 @@ import { alignActual } from "./alignActual.ts";
 import { diffLineList } from "./diffLineList.ts";
 import { fetchRepositorySettings } from "./fetchRepositorySettings.ts";
 import { fetchRulesetList } from "./fetchRulesetList.ts";
-import { findApp } from "./findApp.ts";
+import { findAppMap } from "./findAppMap.ts";
 import { mapInSequence } from "./mapInSequence.ts";
 import { readVersion } from "./readVersion.ts";
-import { replacePlaceholders } from "./replacePlaceholders.ts";
 import { rulesetFromGitHub } from "./rulesetFromGitHub.ts";
 import { schemaUrl } from "./schemaUrl.ts";
 import { slugify } from "./slugify.ts";
@@ -98,41 +100,73 @@ function availablePath(
 }
 
 /**
- * Lists a change for each ruleset of GitHub, written to the file that describes it or to a new one, and for each file whose ruleset GitHub doesn't have, deleted unless a new ruleset takes over its path.
+ * Returns the slug that a ruleset file writes for each GitHub App that it names by `actor_slug`, keyed by the app's identifier, taken from `appMap`, as `findAppMap` returns it.
+ */
+function fileAppSlugMap(
+  ruleset: Ruleset,
+  appMap: Record<string, App | undefined>,
+): Record<string, string> {
+  return Object.fromEntries(
+    (ruleset.bypass_actors ?? []).flatMap(
+      ({ actor_slug: slug }): [string, string][] => {
+        const app = slug === undefined ? undefined : appMap[slug];
+        return app === undefined || slug === undefined
+          ? []
+          : [[String(app.appId), slug]];
+      },
+    ),
+  );
+}
+
+/**
+ * Lists a change for each ruleset of GitHub, written to the file that describes it or to a new one, and for each file whose ruleset GitHub doesn't have, deleted unless a new ruleset takes over its path. A file names by `actor_slug` the GitHub Apps that it already names so, and a new file those of `newAppSlugMap`, keyed by app identifier.
  */
 function rulesetChangeList(
   { directory, rulesetList }: Session["setup"],
   gitHubRulesetList: readonly GitHubRuleset[],
-  appMap: Parameters<typeof rulesetFromGitHub>[1],
+  {
+    appMap,
+    newAppSlugMap,
+  }: {
+    appMap: Record<string, App | undefined>;
+    newAppSlugMap: Record<string, string>;
+  },
 ): FileChange[] {
   const nameList = gitHubRulesetList.map(({ name }) => name);
   const keptPathList = rulesetList
     .filter(({ ruleset }) => nameList.includes(ruleset.name))
     .map(({ path }) => path);
   const writeList = gitHubRulesetList.reduce<
-    { gitHubRuleset: GitHubRuleset; path: string }[]
-  >(
-    (list, gitHubRuleset) => [
+    { file?: RulesetFile; gitHubRuleset: GitHubRuleset; path: string }[]
+  >((list, gitHubRuleset) => {
+    const file = rulesetList.find(
+      ({ ruleset }) => ruleset.name === gitHubRuleset.name,
+    );
+    return [
       ...list,
       {
+        file,
         gitHubRuleset,
         path:
-          rulesetList.find(({ ruleset }) => ruleset.name === gitHubRuleset.name)
-            ?.path ??
+          file?.path ??
           availablePath(
             `${directory}/rulesets`,
             slugify(gitHubRuleset.name) || "ruleset",
             [...keptPathList, ...list.map(({ path }) => path)],
           ),
       },
-    ],
-    [],
-  );
+    ];
+  }, []);
   const writtenPathList = writeList.map(({ path }) => path);
   return [
-    ...writeList.map(({ gitHubRuleset, path }): FileChange => {
-      const before = rulesetList.find((file) => file.path === path)?.ruleset;
-      const content = rulesetFromGitHub(gitHubRuleset, appMap);
+    ...writeList.map(({ file, gitHubRuleset, path }): FileChange => {
+      const before = rulesetList.find((item) => item.path === path)?.ruleset;
+      const content = rulesetFromGitHub(
+        gitHubRuleset,
+        file === undefined
+          ? newAppSlugMap
+          : fileAppSlugMap(file.ruleset, appMap),
+      );
       return {
         after:
           before === undefined
@@ -225,11 +259,11 @@ async function applyFileChange(
 /**
  * Makes the files match the GitHub repository, the reverse of `pushSetup`, once it has read everything it needs:
  *
- * - Writes each ruleset of the repository in the format of a ruleset file, to the file that describes it, in the order of its keys and array items, or else to a new file named after it. A bypass actor that is the GitHub App of a bot names that bot.
+ * - Writes each ruleset of the repository in the format of a ruleset file, to the file that describes it, in the order of its keys and array items, or else to a new file named after it. A bypass actor that is a GitHub App that the file names by `actor_slug` keeps that slug. In a new file, a GitHub App that another file names by `actor_slug`, or that the organization installed, is named by its slug.
  * - Deletes the ruleset files whose ruleset GitHub doesn't have.
  * - Refreshes the values of the settings that `repository-settings.json` sets, or writes the settings of the README's example when it's missing.
  *
- * Bot files stay as they are, and files that already match aren't rewritten. A dry run writes nothing, and reports each file that would change, with its diff.
+ * It never writes bot files, and files that already match aren't rewritten. A dry run writes nothing, and reports each file that would change, with its diff.
  */
 export async function pullSetup({
   dryRun,
@@ -240,18 +274,34 @@ export async function pullSetup({
   target,
 }: Session): Promise<void> {
   const gitHubRulesetList = await fetchRulesetList(github, target);
-  const appMap = Object.fromEntries(
-    await mapInSequence(setup.botList, async (bot) => [
-      bot.name,
-      await findApp({
-        github,
-        slug: slugify(
-          replacePlaceholders(bot.manifest.name, { owner: target.owner }),
-        ),
-        target,
-      }),
-    ]),
+  const appMap = await findAppMap({
+    github,
+    rulesetList: setup.rulesetList,
+    target,
+  });
+  const hasNewRuleset = gitHubRulesetList.some(
+    ({ name }) =>
+      !setup.rulesetList.some(({ ruleset }) => ruleset.name === name),
   );
+  const installationList =
+    target.isOrganization && hasNewRuleset
+      ? await github
+          .requestAll<{ app_id: number; app_slug: string }>(
+            `orgs/${target.owner}/installations`,
+            (page: { installations: { app_id: number; app_slug: string }[] }) =>
+              page.installations,
+          )
+          .catch(() => [])
+      : [];
+  const newAppSlugMap = Object.fromEntries([
+    ...installationList.map(({ app_id, app_slug }) => [
+      String(app_id),
+      app_slug,
+    ]),
+    ...setup.rulesetList.flatMap(({ ruleset }) =>
+      Object.entries(fileAppSlugMap(ruleset, appMap)),
+    ),
+  ]);
   const shape = setup.repositorySettings ?? defaultSettingsShape({});
   const actualSettings = await fetchRepositorySettings({
     github,
@@ -271,7 +321,10 @@ export async function pullSetup({
   };
   const version = await readVersion();
   await mapInSequence(
-    [...rulesetChangeList(setup, gitHubRulesetList, appMap), settingsChange]
+    [
+      ...rulesetChangeList(setup, gitHubRulesetList, { appMap, newAppSlugMap }),
+      settingsChange,
+    ]
       .filter(
         ({ after, before }) => JSON.stringify(after) !== JSON.stringify(before),
       )

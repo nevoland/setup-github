@@ -13,6 +13,7 @@ function parseOptions() {
   try {
     return parseArgs({
       options: {
+        bots: { type: "boolean" },
         "dry-run": { type: "boolean" },
         help: { short: "h", type: "boolean" },
         "private-key": { multiple: true, type: "string" },
@@ -35,6 +36,7 @@ if (options === undefined) {
 } else {
   try {
     await syncRepository({
+      bots: options.bots,
       dryRun: options["dry-run"],
       privateKeyList: options["private-key"],
       pull: options.pull,

@@ -10,28 +10,47 @@ import { createTempDirectory } from "../../test/createTempDirectory.ts";
 import { syncRepository } from "./syncRepository.ts";
 
 const fileMap = {
-  "bots/bot.json": { name: "{owner}-bot", url: "https://github.com/{owner}" },
+  // Only --bots reads the bot files, so this invalid one stops nothing else
+  "bots/bot.json": {},
   "repository-settings.json": { repository: { allow_auto_merge: true } },
   "rulesets/main.json": { enforcement: "active", name: "main" },
   "rulesets/reviews.json": {
     bypass_actors: [
-      { actor_type: "Integration", bot: "bot", bypass_mode: "exempt" },
+      {
+        actor_slug: "{owner}-bot",
+        actor_type: "Integration",
+        bypass_mode: "exempt",
+      },
     ],
     enforcement: "active",
     name: "reviews",
   },
 };
 
-const botRouteMap: Record<string, FakeRoute> = {
-  "GET apps/owner-bot": {
-    body: { client_id: "client", id: 42, owner: { login: "owner" } },
+const appRoute: FakeRoute = {
+  body: {
+    client_id: "client",
+    external_url: "https://github.com/owner",
+    id: 42,
+    name: "owner-bot",
+    owner: { login: "owner" },
+    slug: "owner-bot",
   },
-  "GET repos/owner/name/actions/secrets/BOT_PRIVATE_KEY": { body: {} },
-  "GET repos/owner/name/actions/variables/BOT_CLIENT_ID": {
-    body: { value: "client" },
-  },
-  "GET repos/owner/name/dependabot/secrets/BOT_PRIVATE_KEY": { body: {} },
 };
+
+const botRouteMap: Record<string, FakeRoute> = {
+  "GET apps/owner-bot": appRoute,
+};
+
+function repositoryRoute(type = "User"): FakeRoute {
+  return {
+    body: {
+      full_name: "owner/name",
+      owner: { login: "owner", type },
+      permissions: { admin: true },
+    },
+  };
+}
 
 async function sync(
   routeMap: Record<string, FakeRoute>,
@@ -63,7 +82,7 @@ async function sync(
   return { changed, directory, lineList, requestList };
 }
 
-test("syncs rulesets, settings and bots in order, then deletes the rulesets without a file", async () => {
+test("syncs rulesets and settings in order, then deletes the rulesets without a file", async () => {
   const { changed, directory, lineList, requestList } = await sync({
     "DELETE repos/owner/name/rulesets/9": { status: 204 },
     "GET repos/owner/name/rulesets": {
@@ -76,17 +95,19 @@ test("syncs rulesets, settings and bots in order, then deletes the rulesets with
   expect(changed).toBe(true);
   expect(changeList(requestList)).toEqual([
     "POST repos/owner/name/rulesets",
-    "PATCH repos/owner/name",
     "POST repos/owner/name/rulesets",
+    "PATCH repos/owner/name",
     "DELETE repos/owner/name/rulesets/9",
   ]);
-  const botCheck = requestList.findIndex(({ path }) =>
-    path.includes("BOT_CLIENT_ID"),
+  const appLookup = requestList.findIndex(
+    ({ path }) => path === "apps/owner-bot",
   );
   const reviews = requestList.findIndex(
     ({ body }) => (body as { name?: string } | undefined)?.name === "reviews",
   );
-  expect(botCheck).toBeLessThan(reviews);
+  expect(appLookup).toBeLessThan(
+    requestList.findIndex(({ method }) => method !== "GET"),
+  );
   expect(requestList[reviews]?.body).toEqual({
     bypass_actors: [
       { actor_id: 42, actor_type: "Integration", bypass_mode: "exempt" },
@@ -97,10 +118,29 @@ test("syncs rulesets, settings and bots in order, then deletes the rulesets with
   expect(lineList).toEqual([
     `info: Syncing owner/name with ${directory}`,
     `change: Created the main ruleset from ${directory}/rulesets/main.json`,
-    "change: Set allow_auto_merge to true",
     `change: Created the reviews ruleset from ${directory}/rulesets/reviews.json`,
+    "change: Set allow_auto_merge to true",
     `change: Deleted the old ruleset, which has no file in ${directory}/rulesets`,
   ]);
+});
+
+test("stops before any change when a ruleset names a GitHub App that can't be found", async () => {
+  const directory = await createTempDirectory(fileMap);
+  const { fetch, requestList } = createFakeFetch({
+    "GET repos/owner/name": repositoryRoute(),
+  });
+  await expect(
+    syncRepository({
+      directory,
+      env: { GH_TOKEN: "token" },
+      fetch,
+      reporter: createRecordingReporter().reporter,
+      repository: "owner/name",
+    }),
+  ).rejects.toThrow(
+    `${directory}/rulesets/reviews.json names the owner-bot GitHub App, which doesn't exist, or which this account can't see: create it with setup-github --bots, or run setup-github as an owner of owner.`,
+  );
+  expect(changeList(requestList)).toEqual([]);
 });
 
 test("says so when everything already matches", async () => {
@@ -168,12 +208,12 @@ test("shows what a dry run would change, with GET requests only", async () => {
   expect(lineList.filter((line) => /^(change|info): /.test(line))).toEqual([
     `info: Comparing owner/name with ${directory} (dry run: nothing changes)`,
     `change: Would create the main ruleset from ${directory}/rulesets/main.json`,
-    `change: Would update the settings of owner/name from ${directory}/repository-settings.json`,
     `change: Would create the reviews ruleset from ${directory}/rulesets/reviews.json`,
+    `change: Would update the settings of owner/name from ${directory}/repository-settings.json`,
     deletion,
     "info: Nothing changed: run setup-github without --dry-run to make these changes",
   ]);
-  expect(lineList).toContain('+      "actor_id": 42');
+  expect(lineList).toContain('+      "actor_id": 42,');
   const index = lineList.indexOf(deletion);
   expect(lineList.slice(index + 1, index + 13)).toEqual([
     "--- GitHub",
@@ -189,24 +229,6 @@ test("shows what a dry run would change, with GET requests only", async () => {
     "-  ]",
     "-}",
   ]);
-});
-
-test("names the bot that a dry run would create in the rulesets that name it", async () => {
-  const notFound: FakeRoute = { body: { message: "Not Found" }, status: 404 };
-  const { directory, lineList, requestList } = await sync(
-    {
-      "GET apps/owner-bot": notFound,
-      "GET repos/owner/name/actions/variables/BOT_CLIENT_ID": notFound,
-      "GET repos/owner/name/rulesets": { body: [] },
-    },
-    { allow_auto_merge: true },
-    true,
-  );
-  expect(changeList(requestList)).toEqual([]);
-  expect(lineList).toContain(
-    `change: Would create the owner-bot GitHub App from ${directory}/bots/bot.json in the browser, and store BOT_CLIENT_ID and BOT_PRIVATE_KEY`,
-  );
-  expect(lineList).toContain('+      "bot": "bot",');
 });
 
 test("pulls the files from GitHub, after which a run finds nothing to change", async () => {
@@ -275,16 +297,95 @@ test("pulls the files from GitHub, after which a run finds nothing to change", a
   expect(changeList(requestList)).toEqual([]);
 });
 
-test("refuses to store a private key in a pull, which leaves GitHub as it is", async () => {
+test("syncs only the bots with --bots", async () => {
+  const directory = await createTempDirectory({
+    "bots/bot.json": { name: "{owner}-bot", url: "https://github.com/{owner}" },
+    "rulesets/main.json": "{",
+  });
+  const { fetch, requestList } = createFakeFetch({
+    "GET repos/owner/name": repositoryRoute(),
+    "GET repos/owner/name/actions/secrets": {
+      body: { secrets: [{ name: "BOT_PRIVATE_KEY" }] },
+    },
+    "GET repos/owner/name/actions/variables": {
+      body: { variables: [{ name: "BOT_CLIENT_ID", value: "client" }] },
+    },
+    "GET repos/owner/name/dependabot/secrets": {
+      body: { secrets: [{ name: "BOT_PRIVATE_KEY" }] },
+    },
+    ...botRouteMap,
+  });
+  const { lineList, reporter } = createRecordingReporter();
+  const changed = await syncRepository({
+    bots: true,
+    directory,
+    env: { GH_TOKEN: "token" },
+    fetch,
+    reporter,
+    repository: "owner/name",
+  });
+  expect(changed).toBe(false);
+  expect(requestList.some(({ path }) => path.includes("rulesets"))).toBe(false);
+  expect(lineList).toEqual([
+    `info: Syncing the bots of owner/name with ${directory}/bots`,
+    `info: Everything already matches ${directory}/bots`,
+  ]);
+});
+
+test("shows what --bots would change in a dry run", async () => {
+  const directory = await createTempDirectory({
+    "bots/bot.json": { name: "{owner}-bot", url: "https://github.com/{owner}" },
+  });
+  const emptyList: FakeRoute = { body: { secrets: [], variables: [] } };
+  const { fetch, requestList } = createFakeFetch({
+    "GET orgs/owner/actions/secrets": emptyList,
+    "GET orgs/owner/actions/variables": emptyList,
+    "GET orgs/owner/dependabot/secrets": emptyList,
+    "GET repos/owner/name": repositoryRoute("Organization"),
+  });
+  const { lineList, reporter } = createRecordingReporter();
+  const changed = await syncRepository({
+    bots: true,
+    directory,
+    dryRun: true,
+    env: { GH_TOKEN: "token" },
+    fetch,
+    reporter,
+    repository: "owner/name",
+  });
+  expect(changed).toBe(true);
+  expect(changeList(requestList)).toEqual([]);
+  expect(lineList.filter((line) => /^(change|info): /.test(line))).toEqual([
+    `info: Comparing the bots of owner with ${directory}/bots (dry run: nothing changes)`,
+    `change: Would create the owner-bot GitHub App from ${directory}/bots/bot.json in the browser, and store BOT_CLIENT_ID and BOT_PRIVATE_KEY`,
+    "info: Nothing changed: run setup-github --bots without --dry-run to make these changes",
+  ]);
+});
+
+test("refuses --bots with --pull, and a private key without --bots", async () => {
   await expect(
     syncRepository({
+      bots: true,
       env: { GH_TOKEN: "token" },
-      privateKeyList: ["key.pem"],
       pull: true,
       repository: "owner/name",
     }),
   ).rejects.toThrow(
-    "--private-key stores a private key on GitHub, which --pull leaves as it is.",
+    "--pull never writes bot files, so it doesn't go with --bots.",
+  );
+  await Promise.all(
+    [false, true].map((pull) =>
+      expect(
+        syncRepository({
+          env: { GH_TOKEN: "token" },
+          privateKeyList: ["key.pem"],
+          pull,
+          repository: "owner/name",
+        }),
+      ).rejects.toThrow(
+        "--private-key stores the private key of a bot, which only --bots syncs.",
+      ),
+    ),
   );
 });
 

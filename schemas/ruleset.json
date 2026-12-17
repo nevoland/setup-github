@@ -75,14 +75,14 @@
           },
           {
             "additionalProperties": false,
-            "description": "A bot of .github/bots, whose GitHub App identifier setup-github fills in.",
+            "description": "A GitHub App named by its slug, whose identifier setup-github fills in.",
             "properties": {
+              "actor_slug": {
+                "description": "Slug of the GitHub App, which may hold the `{owner}` placeholder, such as `{owner}-bot`: setup-github replaces it with the `actor_id` of the app.",
+                "type": "string"
+              },
               "actor_type": {
                 "const": "Integration"
-              },
-              "bot": {
-                "description": "Name of the bot's file in .github/bots, without its extension, such as `bot` for `.github/bots/bot.json`.",
-                "type": "string"
               },
               "bypass_mode": {
                 "type": "string",
@@ -96,7 +96,7 @@
               }
             },
             "required": [
-              "bot"
+              "actor_slug"
             ],
             "type": "object"
           }
@@ -1183,6 +1183,6 @@
     "name",
     "enforcement"
   ],
-  "description": "A ruleset of the repository, synced by setup-github: the request body of GitHub's endpoint that creates a repository ruleset, whose bypass actors may name a bot of .github/bots.",
+  "description": "A ruleset of the repository, synced by setup-github: the request body of GitHub's endpoint that creates a repository ruleset, whose bypass actors may name a GitHub App by its slug.",
   "title": "setup-github ruleset"
 }
