@@ -90,7 +90,7 @@ A bypass actor may name a GitHub App by its slug, with `actor_slug`, instead of 
 
 ```json
 {
-  "actor_slug": "{owner}-bot",
+  "actor_slug": "{owner}",
   "actor_type": "Integration",
   "bypass_mode": "exempt"
 }
@@ -100,12 +100,12 @@ Before sending the ruleset to GitHub, `setup-github` replaces the slug with the 
 
 ### Bots
 
-Each `.github/bots/<name>.json` file describes a bot: the [manifest of a GitHub App](https://docs.github.com/en/apps/sharing-github-apps/registering-a-github-app-from-a-manifest) owned by the repository's owner. Only `setup-github --bots` reads these files, which list every bot of the owner, so keep them in one repository of your choice, such as `<owner>/<owner>`, with a script that runs `setup-github --bots`. Their strings may hold the `{owner}` placeholder, and `setup-github` sets their `redirect_url` itself:
+Each `.github/bots/<name>.json` file describes a bot: the [manifest of a GitHub App](https://docs.github.com/en/apps/sharing-github-apps/registering-a-github-app-from-a-manifest) owned by the repository's owner. Only `setup-github --bots` reads these files, which list every bot of the owner, so keep them in one repository of your choice, such as `<owner>/<owner>`, with a script that runs `setup-github --bots`. Their strings may hold the `{owner}` placeholder, and `setup-github` sets their `redirect_url` itself. An app may take the name of its owner, which no other account can give an app, as in this file, whose bot shows as `<owner>[bot]`:
 
 ```json
 {
   "$schema": "https://cdn.jsdelivr.net/npm/setup-github@1/schemas/bot.json",
-  "name": "{owner}-bot",
+  "name": "{owner}",
   "url": "https://github.com/{owner}",
   "public": false,
   "default_permissions": { "contents": "write", "pull_requests": "write" },
@@ -263,7 +263,7 @@ Dependabot looks every week for versions released at least 3 days earlier (its d
 
 Nobody gets notified when the checks of an automated pull request fail, since a bot started them: look at the open pull requests now and then, as Dependabot also pauses itself when its pull requests stay untouched for 90 days.
 
-Nothing merges on its own until the `<owner>-bot` app exists, created with `setup-github --bots` from the bot files of the owner (see [Bots](#bots)), and `npm run setup:github` has run. The `<owner>-bot` app can write code and workflow files in every repository it is installed on, and, in those whose rulesets let it bypass them, merge without approval and create, move or delete `v*` tags. In an organization, every repository's workflows can read the app's private key, so anyone who can push a workflow to one of them can do the same.
+Nothing merges on its own until the `<owner>` app exists, created with `setup-github --bots` from the bot files of the owner (see [Bots](#bots)), and `npm run setup:github` has run. The `<owner>` app can write code and workflow files in every repository it is installed on, and, in those whose rulesets let it bypass them, merge without approval and create, move or delete `v*` tags. In an organization, every repository's workflows can read the app's private key, so anyone who can push a workflow to one of them can do the same.
 
 ### Automatic release
 
@@ -272,7 +272,7 @@ Each pull request merged into `main`, or into a maintenance branch such as `1.x`
 - The pull request title, such as `feat: Add a feature`, sets the version bump: `feat` releases a minor version, `fix` and `perf` a patch version, and `!` after the type (`feat!:`) a major version. Other types, such as `docs` or `chore`, release nothing.
 - The `# Release notes` section of the pull request description becomes the notes of the GitHub release, on the `vX.Y.Z` tag of the version. Writing `BREAKING CHANGE` in it releases a major version.
 - The "Check release" workflow checks the title and release notes of each pull request, and shows in its summary whether merging releases a major, minor or patch version. The "Publish release" workflow releases on each push.
-- Each release bumps the highest `vX.Y.Z` tag reachable from its commit. Once `npm run setup:github` has run, only admins and the `<owner>-bot` app can create, move or delete `v*` tags, so "Publish release" creates them with the app's token.
+- Each release bumps the highest `vX.Y.Z` tag reachable from its commit. Once `npm run setup:github` has run, only admins and the `<owner>` app can create, move or delete `v*` tags, so "Publish release" creates them with the app's token.
 
 The [package.json](./package.json) stays at version `0.0.0` and flagged `private`. The workflow sets the version and removes the `private` flag at release time only, so the package is never mistakenly published by hand. To enable releases, once per repository:
 

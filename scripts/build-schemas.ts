@@ -131,7 +131,7 @@ function rulesetSchema(description: Description): Schema {
     properties: {
       actor_slug: {
         description:
-          "Slug of the GitHub App, which may hold the `{owner}` placeholder, such as `{owner}-bot`: setup-github replaces it with the `actor_id` of the app.",
+          "Slug of the GitHub App, which may hold the `{owner}` placeholder, such as `{owner}`: setup-github replaces it with the `actor_id` of the app.",
         type: "string",
       },
       actor_type: { const: "Integration" },
@@ -247,7 +247,7 @@ function botSchema(description: Description): Schema {
       },
       name: {
         description:
-          "Name of the app, unique across GitHub, such as `{owner}-bot`. Its slug is the name in lower case with dashes.",
+          "Name of the app, unique across GitHub, such as `{owner}`. Its slug is the name in lower case with dashes.",
         type: "string",
       },
       public: {
