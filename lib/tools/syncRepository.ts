@@ -1,20 +1,14 @@
 import process from "node:process";
 
-import type { Reporter, RulesetFile, Target } from "../types.ts";
+import type { Reporter, Session, Target } from "../types.ts";
 import { createGitHub } from "./createGitHub.ts";
 import { createReporter } from "./createReporter.ts";
-import { deleteRuleset } from "./deleteRuleset.ts";
-import { listRulesets } from "./listRulesets.ts";
-import { mapInSequence } from "./mapInSequence.ts";
-import { namesBot } from "./namesBot.ts";
 import { openBrowser as defaultOpenBrowser } from "./openBrowser.ts";
 import { parsePrivateKeyList } from "./parsePrivateKeyList.ts";
+import { pullSetup } from "./pullSetup.ts";
+import { pushSetup } from "./pushSetup.ts";
 import { readSetup } from "./readSetup.ts";
-import { resolveBypassActors } from "./resolveBypassActors.ts";
 import { type ContextOptions, resolveContext } from "./resolveContext.ts";
-import { syncBot } from "./syncBot.ts";
-import { syncRepositorySettings } from "./syncRepositorySettings.ts";
-import { syncRuleset } from "./syncRuleset.ts";
 
 export interface SyncOptions extends ContextOptions {
   /**
@@ -22,7 +16,7 @@ export interface SyncOptions extends ContextOptions {
    */
   directory?: string;
   /**
-   * Changes nothing: reports each change that a run would make, with the diff between GitHub and its file, through a client that refuses every request other than `GET`.
+   * Changes nothing: reports each change that a run, or a pull, would make, with the diff between GitHub and its file, through a client that refuses every request other than `GET`.
    */
   dryRun?: boolean;
   /**
@@ -37,6 +31,10 @@ export interface SyncOptions extends ContextOptions {
    * Values of `--private-key`, such as `bot=key.pem`.
    */
   privateKeyList?: readonly string[];
+  /**
+   * Makes the files match GitHub instead, as `pullSetup` does, through a client that refuses every request other than `GET`.
+   */
+  pull?: boolean;
   reporter?: Reporter;
 }
 
@@ -48,7 +46,7 @@ interface RepositoryData {
 }
 
 /**
- * Makes the GitHub repository match the JSON files of `.github`: rulesets that name no bot, then repository settings, then bots, then rulesets that name a bot, then deletes the rulesets of the repository that have no file. Each step skips what already matches. Returns whether anything changed, or would change in a dry run.
+ * Makes the GitHub repository match the JSON files of `.github`, as `pushSetup` does, or, with `pull`, makes the files match the repository, as `pullSetup` does. Both first check that the account has admin access to the repository. Returns whether anything changed, or would change in a dry run.
  */
 export async function syncRepository({
   directory = ".github",
@@ -56,11 +54,21 @@ export async function syncRepository({
   fetch,
   openBrowser = defaultOpenBrowser,
   privateKeyList = [],
+  pull = false,
   reporter = createReporter(),
   ...contextOptions
 }: SyncOptions = {}): Promise<boolean> {
+  if (pull && privateKeyList.length > 0) {
+    throw new Error(
+      "--private-key stores a private key on GitHub, which --pull leaves as it is.",
+    );
+  }
   const context = resolveContext(contextOptions);
-  const github = createGitHub({ ...context, fetch, readOnly: dryRun });
+  const github = createGitHub({
+    ...context,
+    fetch,
+    readOnly: dryRun || pull,
+  });
   const setup = await readSetup(directory);
   const privateKeyMap = parsePrivateKeyList(
     privateKeyList,
@@ -76,87 +84,43 @@ export async function syncRepository({
     isOrganization: repository.owner.type === "Organization",
     owner: repository.owner.login,
   };
+  // What changes, and what it matches
+  const [changing, source] = pull
+    ? [directory, target.fullName]
+    : [target.fullName, directory];
   reporter.info(
     dryRun
-      ? `Comparing ${target.fullName} with ${directory} (dry run: nothing changes)`
-      : `Syncing ${target.fullName} with ${directory}`,
+      ? `Comparing ${changing} with ${source} (dry run: nothing changes)`
+      : `Syncing ${changing} with ${source}`,
   );
   if (repository.permissions?.admin !== true) {
-    throw new Error(`Syncing ${target.fullName} needs admin access to it.`);
+    throw new Error(
+      `${pull ? "Reading the setup of" : "Syncing"} ${target.fullName} needs admin access to it.`,
+    );
   }
   let changeCount = 0;
-  const counter: Reporter = {
-    ...reporter,
-    change(line, diffLineList) {
-      changeCount += 1;
-      reporter.change(line, diffLineList);
+  const session: Session = {
+    dryRun,
+    github,
+    reporter: {
+      ...reporter,
+      change(line, diffLineList) {
+        changeCount += 1;
+        reporter.change(line, diffLineList);
+      },
     },
+    repository,
+    setup,
+    target,
   };
-  const existingList = await listRulesets(github, target);
-  const sync = (
-    { path }: RulesetFile,
-    ruleset: RulesetFile["ruleset"],
-  ): Promise<void> =>
-    syncRuleset({
-      dryRun,
-      existingList,
-      github,
-      path,
-      reporter: counter,
-      ruleset,
-      target,
-    });
-  await mapInSequence(
-    setup.rulesetList.filter(({ ruleset }) => !namesBot(ruleset)),
-    (file) => sync(file, file.ruleset),
-  );
-  if (setup.repositorySettings !== undefined) {
-    await syncRepositorySettings({
-      current: repository,
-      dryRun,
-      github,
-      path: `${directory}/repository-settings.json`,
-      reporter: counter,
-      settings: setup.repositorySettings,
-      target,
-    });
-  }
-  const appMap = Object.fromEntries(
-    await mapInSequence(setup.botList, async (bot) => [
-      bot.name,
-      await syncBot({
-        bot,
-        dryRun,
-        github,
-        openBrowser,
-        privateKeyPath: privateKeyMap[bot.name],
-        reporter: counter,
-        target,
-      }),
-    ]),
-  );
-  await mapInSequence(
-    setup.rulesetList.filter(({ ruleset }) => namesBot(ruleset)),
-    (file) =>
-      sync(file, resolveBypassActors(file, { appMap, directory, target })),
-  );
-  const nameList = setup.rulesetList.map(({ ruleset }) => ruleset.name);
-  await mapInSequence(
-    existingList.filter(({ name }) => !nameList.includes(name)),
-    (summary) =>
-      deleteRuleset(summary, {
-        directory,
-        dryRun,
-        github,
-        reporter: counter,
-        target,
-      }),
-  );
+  await (pull
+    ? pullSetup(session)
+    : pushSetup({ ...session, openBrowser, privateKeyMap }));
   if (changeCount === 0) {
-    reporter.info(`Everything already matches ${directory}`);
+    reporter.info(`Everything already matches ${source}`);
   } else if (dryRun) {
     reporter.info(
-      "Nothing changed: run setup-github without --dry-run to make these changes",
+      `Nothing changed: run setup-github${pull ? " --pull" : ""} without --dry-run to make these changes`,
     );
   }
   return changeCount > 0;

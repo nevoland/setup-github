@@ -2,7 +2,7 @@
 
 🐈‍⬛ Sync rulesets, bots and settings of GitHub repositories with JSON files.
 
-Describe the rulesets, bots (GitHub Apps) and settings of a repository in JSON files of its `.github` folder, then run `setup-github`: it makes GitHub match the files, prints each change, and skips what already matches. It only relies on standard JavaScript and the `node:` modules that Node, Deno and Bun all implement, so it runs on each of them.
+Describe the rulesets, bots (GitHub Apps) and settings of a repository in JSON files of its `.github` folder, then run `setup-github`: it makes GitHub match the files, prints each change, and skips what already matches. With `--pull`, it does the reverse: it writes the files from the repository's current setup. It only relies on standard JavaScript and the `node:` modules that Node, Deno and Bun all implement, so it runs on each of them.
 
 ## Usage
 
@@ -32,6 +32,12 @@ To see first what it would change, without changing anything, add `--dry-run`:
 
 ```bash
 npm run setup:github -- --dry-run
+```
+
+To write the files from the repository's current setup instead, such as a setup made on github.com, add `--pull`, along with `--dry-run` to see first what it would change:
+
+```bash
+npm run setup:github -- --pull
 ```
 
 It also runs without an install, with `npx setup-github`, `bunx --bun setup-github` or `deno run -A npm:setup-github`. `setup-github --help` prints a summary of its usage.
@@ -156,7 +162,7 @@ Each run makes GitHub match the files, in this order:
 
 That way, required checks exist before auto-merge turns on, each bot exists before a ruleset refers to it, and no ruleset goes away before its replacement is in place.
 
-Only the keys that a file sets are compared, so the fields that GitHub adds, such as `id` or `_links`, don't count as differences, and settings that `repository-settings.json` doesn't mention stay as they are. Each ruleset that the repository holds without a file is deleted, including one created on github.com, so describe every ruleset in a file. Rulesets inherited from the organization stay as they are. GitHub Apps, variables and secrets are never deleted, since every repository of the owner shares them. Dependabot security updates that are already on aren't turned on again, which would wake a paused Dependabot.
+Only the keys that a file sets are compared, so the fields that GitHub adds, such as `id` or `_links`, don't count as differences, and settings that `repository-settings.json` doesn't mention stay as they are. Each ruleset that the repository holds without a file is deleted, including one created on github.com, so describe every ruleset in a file, as `--pull` does. Rulesets inherited from the organization stay as they are. GitHub Apps, variables and secrets are never deleted, since every repository of the owner shares them. Dependabot security updates that are already on aren't turned on again, which would wake a paused Dependabot.
 
 ### Dry run
 
@@ -180,6 +186,37 @@ Would update the reviews ruleset from .github/rulesets/reviews.json, changing ru
 The diff compares what a run compares: GitHub's side only keeps the keys that the file sets, in the file's order, and array items pair up whatever their order, so that only what a run would change shows up. Both sides are rendered as indented JSON, so line numbers count lines of that rendering, not of the file. A ruleset to create shows its whole file, and a ruleset to delete shows its content on GitHub, ready to save as a file. `repository-settings.json` shows as a whole, with `vulnerability_alerts` and `automated_security_fixes` as `true` or `false`, and without `pages` when GitHub Pages is off. Bots show as one line each, since their manifest only serves to create them.
 
 A dry run opens no browser to create a missing bot, and can't tell when GitHub would refuse a change, such as an invalid ruleset, workflow permissions that the organization sets, or GitHub Pages on a plan that lacks it.
+
+## Pull
+
+With `--pull`, `setup-github` makes the files match GitHub instead, and GitHub stays as it is. It turns a setup made on github.com into files, or brings back the changes made there since the last run:
+
+- Rulesets: each ruleset of the repository is written whole to the file that describes it, with the keys and array items of the file first, in its order. A ruleset without a file goes to a new one named after it, such as `.github/rulesets/main.json`, followed by `-2`, `-3`… when that name is taken. A bypass actor that is the GitHub App of a bot of `.github/bots` names that bot. Each ruleset file whose ruleset the repository doesn't have is deleted. Rulesets inherited from the organization aren't written.
+- Repository settings: the settings that `repository-settings.json` sets take GitHub's values, and settings that it doesn't mention stay out of it. When it's missing, it's created with the settings of the example above. It leaves out `pages` when GitHub Pages is off.
+- Bots: their files stay as they are, since their manifest only serves to create the app.
+
+Files that already match GitHub aren't rewritten. Each file keeps its `$schema` key, and a new file gets one. Files are written as JSON indented with 2 spaces: run the project's formatter on them if it formats JSON otherwise.
+
+A pull overwrites and deletes files without asking, so commit your edits first: `git diff` then shows what the pull changed, and `git restore` brings back your version of a file.
+
+With `--pull --dry-run`, it writes nothing, and prints each file that would change, followed by a unified diff from the file to GitHub's current state:
+
+```diff
+Would update .github/rulesets/reviews.json from the reviews ruleset, changing rules
+--- .github/rulesets/reviews.json
++++ GitHub
+@@ -39,7 +39,7 @@
+         "require_code_owner_review": false,
+         "require_extra_approval_for_unattributed_changes": true,
+         "require_last_push_approval": false,
+-        "required_approving_review_count": 1,
++        "required_approving_review_count": 2,
+         "required_review_thread_resolution": true,
+         "required_reviewers": []
+       }
+```
+
+A pull only reads, through a client that refuses every request other than `GET`. It still needs admin access to the repository, since GitHub only shows the bypass list of a ruleset to those who can edit it, and the Dependabot settings to admins. `--private-key` doesn't go with `--pull`, since it stores a private key on GitHub.
 
 ## Development
 

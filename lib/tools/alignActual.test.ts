@@ -73,3 +73,18 @@ test("returns values of another kind as they are", () => {
     name: "old",
   });
 });
+
+test("keeps the keys that only GitHub has after those of the file, with allKeys", () => {
+  // Parsed, as a literal would sort its keys
+  const expected: unknown = JSON.parse(
+    '{"name":"main","rules":[{"type":"pull_request","parameters":{"count":2}}]}',
+  );
+  const actual = {
+    enforcement: "active",
+    name: "main",
+    rules: [{ parameters: { count: 1, extra: true }, type: "pull_request" }],
+  };
+  expect(JSON.stringify(alignActual(actual, expected, { allKeys: true }))).toBe(
+    '{"name":"main","rules":[{"type":"pull_request","parameters":{"count":1,"extra":true}}],"enforcement":"active"}',
+  );
+});

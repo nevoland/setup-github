@@ -23,12 +23,12 @@ export interface RulesetFile {
 }
 
 /**
- * A ruleset as GitHub lists it.
+ * A ruleset as GitHub returns it, with fields that a ruleset file leaves out, such as `id` or `_links`.
  */
-export interface RulesetSummary {
+export interface GitHubRuleset {
+  [name: string]: unknown;
   id: number;
   name: string;
-  source_type?: string;
 }
 
 /**
@@ -80,6 +80,24 @@ export interface Target {
   fullName: string;
   isOrganization: boolean;
   owner: string;
+}
+
+/**
+ * What a run and a pull work with, once `syncRepository` has read the files and checked the access to the repository.
+ */
+export interface Session {
+  /**
+   * Reports each change without making it.
+   */
+  dryRun: boolean;
+  github: GitHub;
+  /**
+   * The repository as GitHub returns it.
+   */
+  repository: Record<string, unknown>;
+  reporter: Reporter;
+  setup: Setup;
+  target: Target;
 }
 
 /**

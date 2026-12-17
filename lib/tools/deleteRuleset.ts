@@ -1,23 +1,12 @@
-import type { GitHub, Reporter, RulesetSummary, Target } from "../types.ts";
+import type { GitHub, GitHubRuleset, Reporter, Target } from "../types.ts";
 import { diffLineList } from "./diffLineList.ts";
+import { rulesetFromGitHub } from "./rulesetFromGitHub.ts";
 
 /**
- * Keys of a ruleset file, in the order of GitHub's endpoint that creates a ruleset.
- */
-const RULESET_KEY_LIST = [
-  "name",
-  "target",
-  "enforcement",
-  "conditions",
-  "bypass_actors",
-  "rules",
-];
-
-/**
- * Deletes a ruleset of the repository that no file describes. A dry run reads it instead, and shows its content as removed lines, in the format of a ruleset file.
+ * Deletes a ruleset of the repository that no file describes. A dry run shows its content as removed lines instead, in the format of a ruleset file.
  */
 export async function deleteRuleset(
-  { id, name }: RulesetSummary,
+  gitHubRuleset: GitHubRuleset,
   {
     directory,
     dryRun = false,
@@ -32,25 +21,17 @@ export async function deleteRuleset(
     target: Target;
   },
 ): Promise<void> {
-  const rulesetPath = `repos/${target.fullName}/rulesets/${id}`;
+  const { id, name } = gitHubRuleset;
   if (dryRun) {
-    const current = await github.request<Record<string, unknown>>(
-      "GET",
-      rulesetPath,
-    );
     reporter.change(
       `Would delete the ${name} ruleset, which has no file in ${directory}/rulesets`,
       diffLineList({
-        actual: Object.fromEntries(
-          RULESET_KEY_LIST.filter((key) => Object.hasOwn(current, key)).map(
-            (key) => [key, current[key]],
-          ),
-        ),
+        before: { label: "GitHub", value: rulesetFromGitHub(gitHubRuleset) },
       }),
     );
     return;
   }
-  await github.request("DELETE", rulesetPath);
+  await github.request("DELETE", `repos/${target.fullName}/rulesets/${id}`);
   reporter.change(
     `Deleted the ${name} ruleset, which has no file in ${directory}/rulesets`,
   );

@@ -2,6 +2,7 @@ import { expect, test } from "vitest";
 
 import { changeList, createFakeFetch } from "../../test/createFakeFetch.ts";
 import { createRecordingReporter } from "../../test/createRecordingReporter.ts";
+import type { GitHubRuleset } from "../types.ts";
 import { createGitHub } from "./createGitHub.ts";
 import { syncRuleset } from "./syncRuleset.ts";
 
@@ -16,16 +17,15 @@ const ruleset = {
   rules: [{ type: "creation" }, { type: "deletion" }],
 };
 
-async function sync(current?: Record<string, unknown>, dryRun = false) {
+async function sync(existing?: GitHubRuleset, dryRun = false) {
   const { fetch, requestList } = createFakeFetch({
-    "GET repos/owner/name/rulesets/7": { body: current },
     "POST repos/owner/name/rulesets": { body: {}, status: 201 },
     "PUT repos/owner/name/rulesets/7": { body: {} },
   });
   const { lineList, reporter } = createRecordingReporter();
   await syncRuleset({
     dryRun,
-    existingList: current === undefined ? [] : [{ id: 7, name: "main" }],
+    existing,
     github: createGitHub({
       apiUrl: "https://api.test",
       fetch,
@@ -63,6 +63,7 @@ test("skips a ruleset that matches its file", async () => {
 test("replaces a ruleset that differs from its file, naming the keys that differ", async () => {
   const { lineList, requestList } = await sync({
     ...ruleset,
+    id: 7,
     rules: [{ type: "creation" }],
   });
   expect(changeList(requestList)).toEqual(["PUT repos/owner/name/rulesets/7"]);

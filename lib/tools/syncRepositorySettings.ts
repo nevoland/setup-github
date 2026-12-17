@@ -1,6 +1,9 @@
 import type { GitHub, Reporter, RepositorySettings, Target } from "../types.ts";
+import { alignActual } from "./alignActual.ts";
 import { differenceList } from "./differenceList.ts";
 import { diffLineList } from "./diffLineList.ts";
+import { fetchRepositorySettings } from "./fetchRepositorySettings.ts";
+import { mapInSequence } from "./mapInSequence.ts";
 import { matches } from "./matches.ts";
 
 export interface RepositorySettingsSync {
@@ -22,7 +25,27 @@ export interface RepositorySettingsSync {
   target: Target;
 }
 
-type Section = Omit<RepositorySettingsSync, "path" | "settings">;
+interface SectionWrite {
+  /**
+   * GitHub's settings before the sync.
+   */
+  actual: RepositorySettings;
+  github: GitHub;
+  reporter: Reporter;
+  settings: RepositorySettings;
+  target: Target;
+}
+
+/**
+ * Sections in the order they are applied: Dependabot alerts must be on before its security updates turn on.
+ */
+const SECTION_LIST: (keyof RepositorySettings)[] = [
+  "repository",
+  "workflow_permissions",
+  "vulnerability_alerts",
+  "automated_security_fixes",
+  "pages",
+];
 
 function describe(changeList: [string, unknown][]): string {
   return changeList
@@ -30,158 +53,115 @@ function describe(changeList: [string, unknown][]): string {
     .join(", ");
 }
 
-async function syncRepository(
-  expected: Record<string, unknown>,
-  { current, dryRun, github, reporter, target }: Section,
-): Promise<unknown> {
-  const changeList = differenceList(expected, current);
-  if (dryRun || changeList.length === 0) {
-    return current;
-  }
-  await github.request(
-    "PATCH",
-    `repos/${target.fullName}`,
-    Object.fromEntries(changeList),
-  );
-  reporter.change(`Set ${describe(changeList)}`);
-  return current;
-}
-
-async function syncWorkflowPermissions(
-  expected: Record<string, unknown>,
-  { dryRun, github, reporter, target }: Section,
-): Promise<unknown> {
-  const path = `repos/${target.fullName}/actions/permissions/workflow`;
-  const current = await github.request<Record<string, unknown>>("GET", path);
-  const changeList = differenceList(expected, current);
-  if (dryRun || changeList.length === 0) {
-    return current;
-  }
-  const result = await github.attempt("PUT", path, {
-    ...current,
-    ...expected,
-  });
-  if (result.ok) {
-    reporter.change(`Set the default workflow token's ${describe(changeList)}`);
-  } else {
-    reporter.warn(
-      `Default workflow token unchanged, probably set by the organization: ${result.error}`,
-    );
-  }
-  return current;
-}
-
-async function syncVulnerabilityAlerts(
-  expected: boolean,
-  { dryRun, github, reporter, target }: Section,
-): Promise<unknown> {
-  const path = `repos/${target.fullName}/vulnerability-alerts`;
-  // 204 when turned on, 404 otherwise
-  const isOn = (await github.attempt("GET", path)).status === 204;
-  if (dryRun || isOn === expected) {
-    return isOn;
-  }
-  await github.request(expected ? "PUT" : "DELETE", path);
-  reporter.change(`Turned ${expected ? "on" : "off"} Dependabot alerts`);
-  return isOn;
-}
-
-async function syncAutomatedSecurityFixes(
-  expected: boolean,
-  { dryRun, github, reporter, target }: Section,
-): Promise<unknown> {
-  const path = `repos/${target.fullName}/automated-security-fixes`;
-  const result = await github.attempt<{ enabled?: boolean }>("GET", path);
-  const isOn = result.data?.enabled === true;
-  // Skipped when already on: turning them on again wakes a paused Dependabot, even before `.github/dependabot.yml` reaches the default branch
-  if (dryRun || isOn === expected) {
-    return isOn;
-  }
-  await github.request(expected ? "PUT" : "DELETE", path);
-  reporter.change(
-    `Turned ${expected ? "on" : "off"} Dependabot security updates`,
-  );
-  return isOn;
-}
-
-async function syncPages(
-  expected: Record<string, unknown>,
-  { dryRun, github, reporter, target }: Section,
-): Promise<unknown> {
-  const path = `repos/${target.fullName}/pages`;
-  const current = await github.attempt<Record<string, unknown>>("GET", path);
-  // Absent when GitHub Pages is off
-  const actual = current.ok ? current.data : undefined;
-  const changeList = differenceList(expected, current.data);
-  if (dryRun || (current.ok && changeList.length === 0)) {
-    return actual;
-  }
-  const result = await github.attempt(
-    current.ok ? "PUT" : "POST",
-    path,
-    expected,
-  );
-  if (!result.ok) {
-    reporter.warn(`GitHub Pages unchanged: ${result.error}`);
-  } else if (current.ok) {
-    reporter.change(`Set GitHub Pages' ${describe(changeList)}`);
-  } else {
-    reporter.change(`Turned on GitHub Pages, setting ${describe(changeList)}`);
-  }
-  return actual;
-}
-
 /**
- * Syncs a section that `settings` sets, and returns its key with GitHub's value before the sync, or nothing when `settings` doesn't set it.
+ * Applies a section of `settings` that differs from GitHub's, and reports it.
  */
-async function sectionEntryList<Value>(
-  key: keyof RepositorySettings,
-  expected: Value | undefined,
-  sync: (expected: Value, section: Section) => Promise<unknown>,
-  section: Section,
-): Promise<[string, unknown][]> {
-  return expected === undefined ? [] : [[key, await sync(expected, section)]];
-}
+const SECTION_WRITER_MAP: Record<
+  keyof RepositorySettings,
+  (write: SectionWrite) => Promise<void>
+> = {
+  async automated_security_fixes({ github, reporter, settings, target }) {
+    const isOn = settings.automated_security_fixes === true;
+    await github.request(
+      isOn ? "PUT" : "DELETE",
+      `repos/${target.fullName}/automated-security-fixes`,
+    );
+    reporter.change(
+      `Turned ${isOn ? "on" : "off"} Dependabot security updates`,
+    );
+  },
+  async pages({ actual, github, reporter, settings, target }) {
+    const expected = settings.pages ?? {};
+    const changeList = differenceList(expected, actual.pages);
+    const result = await github.attempt(
+      actual.pages === undefined ? "POST" : "PUT",
+      `repos/${target.fullName}/pages`,
+      expected,
+    );
+    if (!result.ok) {
+      reporter.warn(`GitHub Pages unchanged: ${result.error}`);
+    } else if (actual.pages === undefined) {
+      reporter.change(
+        `Turned on GitHub Pages, setting ${describe(changeList)}`,
+      );
+    } else {
+      reporter.change(`Set GitHub Pages' ${describe(changeList)}`);
+    }
+  },
+  async repository({ actual, github, reporter, settings, target }) {
+    const changeList = differenceList(
+      settings.repository ?? {},
+      actual.repository,
+    );
+    await github.request(
+      "PATCH",
+      `repos/${target.fullName}`,
+      Object.fromEntries(changeList),
+    );
+    reporter.change(`Set ${describe(changeList)}`);
+  },
+  async vulnerability_alerts({ github, reporter, settings, target }) {
+    const isOn = settings.vulnerability_alerts === true;
+    await github.request(
+      isOn ? "PUT" : "DELETE",
+      `repos/${target.fullName}/vulnerability-alerts`,
+    );
+    reporter.change(`Turned ${isOn ? "on" : "off"} Dependabot alerts`);
+  },
+  async workflow_permissions({ actual, github, reporter, settings, target }) {
+    const expected = settings.workflow_permissions ?? {};
+    const changeList = differenceList(expected, actual.workflow_permissions);
+    const result = await github.attempt(
+      "PUT",
+      `repos/${target.fullName}/actions/permissions/workflow`,
+      { ...actual.workflow_permissions, ...expected },
+    );
+    if (result.ok) {
+      reporter.change(
+        `Set the default workflow token's ${describe(changeList)}`,
+      );
+    } else {
+      reporter.warn(
+        `Default workflow token unchanged, probably set by the organization: ${result.error}`,
+      );
+    }
+  },
+};
 
 /**
- * Applies the repository settings that differ from the current ones, in this order: `repository`, `workflow_permissions`, `vulnerability_alerts`, `automated_security_fixes` and `pages`. Settings that `settings` doesn't mention stay as they are. A dry run applies none, and reports the diff between GitHub's settings and the file instead, when they differ.
+ * Applies the repository settings that differ from the current ones, in this order: `repository`, `workflow_permissions`, `vulnerability_alerts`, `automated_security_fixes` and `pages`. Settings that `settings` doesn't mention stay as they are, and Dependabot security updates that are already on aren't turned on again, which would wake a paused Dependabot. A dry run applies none, and reports the diff between GitHub's settings and the file instead, when they differ.
  */
 export async function syncRepositorySettings({
+  current,
+  dryRun = false,
+  github,
   path,
+  reporter,
   settings,
-  ...section
+  target,
 }: RepositorySettingsSync): Promise<void> {
-  const actual = Object.fromEntries([
-    ...(await sectionEntryList(
-      "repository",
-      settings.repository,
-      syncRepository,
-      section,
-    )),
-    ...(await sectionEntryList(
-      "workflow_permissions",
-      settings.workflow_permissions,
-      syncWorkflowPermissions,
-      section,
-    )),
-    ...(await sectionEntryList(
-      "vulnerability_alerts",
-      settings.vulnerability_alerts,
-      syncVulnerabilityAlerts,
-      section,
-    )),
-    ...(await sectionEntryList(
-      "automated_security_fixes",
-      settings.automated_security_fixes,
-      syncAutomatedSecurityFixes,
-      section,
-    )),
-    ...(await sectionEntryList("pages", settings.pages, syncPages, section)),
-  ]);
-  if (section.dryRun === true && !matches(settings, actual)) {
-    section.reporter.change(
-      `Would update the settings of ${section.target.fullName} from ${path}`,
-      diffLineList({ actual, expected: settings, path }),
-    );
+  const sectionList = SECTION_LIST.filter((key) => settings[key] !== undefined);
+  const actual = await fetchRepositorySettings({
+    github,
+    repository: current,
+    sectionList,
+    target,
+  });
+  if (dryRun) {
+    if (!matches(settings, actual)) {
+      reporter.change(
+        `Would update the settings of ${target.fullName} from ${path}`,
+        diffLineList({
+          after: { label: path, value: settings },
+          before: { label: "GitHub", value: alignActual(actual, settings) },
+        }),
+      );
+    }
+    return;
   }
+  await mapInSequence(
+    sectionList.filter((key) => !matches(settings[key], actual[key])),
+    (key) =>
+      SECTION_WRITER_MAP[key]({ actual, github, reporter, settings, target }),
+  );
 }

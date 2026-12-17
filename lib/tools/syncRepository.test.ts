@@ -69,6 +69,7 @@ test("syncs rulesets, settings and bots in order, then deletes the rulesets with
     "GET repos/owner/name/rulesets": {
       body: [{ id: 9, name: "old", source_type: "Repository" }],
     },
+    "GET repos/owner/name/rulesets/9": { body: { id: 9, name: "old" } },
     "PATCH repos/owner/name": { body: {} },
     "POST repos/owner/name/rulesets": { body: {}, status: 201 },
   });
@@ -206,4 +207,108 @@ test("names the bot that a dry run would create in the rulesets that name it", a
     `change: Would create the owner-bot GitHub App from ${directory}/bots/bot.json in the browser, and store BOT_CLIENT_ID and BOT_PRIVATE_KEY`,
   );
   expect(lineList).toContain('+      "bot": "bot",');
+});
+
+test("pulls the files from GitHub, after which a run finds nothing to change", async () => {
+  const directory = await createTempDirectory(fileMap);
+  const { fetch, requestList } = createFakeFetch({
+    "GET repos/owner/name": {
+      body: {
+        allow_auto_merge: false,
+        full_name: "owner/name",
+        owner: { login: "owner", type: "User" },
+        permissions: { admin: true },
+      },
+    },
+    ...botRouteMap,
+    "GET repos/owner/name/rulesets": {
+      body: [
+        { id: 1, name: "main", source_type: "Repository" },
+        { id: 2, name: "reviews", source_type: "Repository" },
+      ],
+    },
+    "GET repos/owner/name/rulesets/1": {
+      body: { enforcement: "disabled", id: 1, name: "main", target: "branch" },
+    },
+    "GET repos/owner/name/rulesets/2": {
+      body: {
+        bypass_actors: [
+          { actor_id: 42, actor_type: "Integration", bypass_mode: "exempt" },
+        ],
+        enforcement: "active",
+        id: 2,
+        name: "reviews",
+      },
+    },
+  });
+  async function run(options: { dryRun?: boolean; pull?: boolean }) {
+    const { lineList, reporter } = createRecordingReporter();
+    await syncRepository({
+      directory,
+      env: { GH_TOKEN: "token" },
+      fetch,
+      reporter,
+      repository: "owner/name",
+      ...options,
+    });
+    return lineList.filter((line) => /^(change|info): /.test(line));
+  }
+  expect(await run({ dryRun: true, pull: true })).toEqual([
+    `info: Comparing ${directory} with owner/name (dry run: nothing changes)`,
+    `change: Would update ${directory}/repository-settings.json from the settings of owner/name, changing repository`,
+    `change: Would update ${directory}/rulesets/main.json from the main ruleset, changing enforcement, target`,
+    "info: Nothing changed: run setup-github --pull without --dry-run to make these changes",
+  ]);
+  expect(await run({ pull: true })).toEqual([
+    `info: Syncing ${directory} with owner/name`,
+    `change: Updated ${directory}/repository-settings.json from the settings of owner/name, changing repository`,
+    `change: Updated ${directory}/rulesets/main.json from the main ruleset, changing enforcement, target`,
+  ]);
+  expect(await run({ dryRun: true })).toEqual([
+    `info: Comparing owner/name with ${directory} (dry run: nothing changes)`,
+    `info: Everything already matches ${directory}`,
+  ]);
+  expect(await run({ pull: true })).toEqual([
+    `info: Syncing ${directory} with owner/name`,
+    "info: Everything already matches owner/name",
+  ]);
+  expect(changeList(requestList)).toEqual([]);
+});
+
+test("refuses to store a private key in a pull, which leaves GitHub as it is", async () => {
+  await expect(
+    syncRepository({
+      env: { GH_TOKEN: "token" },
+      privateKeyList: ["key.pem"],
+      pull: true,
+      repository: "owner/name",
+    }),
+  ).rejects.toThrow(
+    "--private-key stores a private key on GitHub, which --pull leaves as it is.",
+  );
+});
+
+test("needs admin access to the repository to pull", async () => {
+  const directory = await createTempDirectory({});
+  const { fetch } = createFakeFetch({
+    "GET repos/owner/name": {
+      body: {
+        full_name: "owner/name",
+        owner: { login: "owner", type: "User" },
+        permissions: { admin: false },
+      },
+    },
+  });
+  await expect(
+    syncRepository({
+      directory,
+      env: { GH_TOKEN: "token" },
+      fetch,
+      pull: true,
+      reporter: createRecordingReporter().reporter,
+      repository: "owner/name",
+    }),
+  ).rejects.toThrow(
+    "Reading the setup of owner/name needs admin access to it.",
+  );
 });
