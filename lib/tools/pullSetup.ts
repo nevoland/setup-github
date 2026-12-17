@@ -2,7 +2,6 @@ import { rm } from "node:fs/promises";
 
 import type {
   App,
-  GitHub,
   GitHubRuleset,
   Reporter,
   RepositorySettings,
@@ -12,6 +11,7 @@ import type {
   Target,
 } from "../types.ts";
 import { alignActual } from "./alignActual.ts";
+import { alignSettings } from "./alignSettings.ts";
 import { diffLineList } from "./diffLineList.ts";
 import { fetchRepositorySettings } from "./fetchRepositorySettings.ts";
 import { fetchRulesetList } from "./fetchRulesetList.ts";
@@ -21,7 +21,6 @@ import { readVersion } from "./readVersion.ts";
 import { rulesetFromGitHub } from "./rulesetFromGitHub.ts";
 import { schemaUrl } from "./schemaUrl.ts";
 import { slugify } from "./slugify.ts";
-import { storedCredentialList } from "./storedCredentialList.ts";
 import { writeJsonFile } from "./writeJsonFile.ts";
 
 /**
@@ -82,42 +81,6 @@ function defaultSettingsShape(
     ],
     ["variables", {}],
   ]);
-}
-
-/**
- * Returns the variables of the repository that the `variables` of `repository-settings.json` hold after a pull: those of `listedMap`, the variables that the file lists, in its order, then the others, apart from the credentials of bots that the file doesn't list, which `--bots` stores on the repository of a personal account.
- */
-async function pulledVariableMap({
-  actualMap = {},
-  github,
-  listedMap,
-  target,
-}: {
-  actualMap?: Record<string, string>;
-  github: GitHub;
-  listedMap: Record<string, unknown>;
-  target: Target;
-}): Promise<Record<string, unknown>> {
-  const actionsSecretList = await github.requestAll<string>(
-    `repos/${target.fullName}/actions/secrets`,
-    (page: { secrets: { name: string }[] }) =>
-      page.secrets.map(({ name }) => name),
-  );
-  const credentialList = storedCredentialList({
-    actionsSecretList,
-    variableMap: actualMap,
-  })
-    .map(({ names }) => names.clientId)
-    .filter((name) => !Object.hasOwn(listedMap, name));
-  return alignActual(
-    Object.fromEntries(
-      Object.entries(actualMap).filter(
-        ([name]) => !credentialList.includes(name),
-      ),
-    ),
-    listedMap,
-    { allKeys: true },
-  ) as Record<string, unknown>;
 }
 
 /**
@@ -344,28 +307,16 @@ export async function pullSetup({
   const shape = setup.repositorySettings ?? defaultSettingsShape({});
   const actualSettings = await fetchRepositorySettings({
     github,
+    listedVariableList: Object.keys(setup.repositorySettings?.variables ?? {}),
     repository,
     sectionList: Object.keys(shape) as (keyof RepositorySettings)[],
     target,
   });
-  const settings = alignActual(
-    actualSettings,
-    setup.repositorySettings ?? defaultSettingsShape(actualSettings),
-  ) as Record<string, unknown>;
-  const listedMap = shape.variables as Record<string, unknown> | undefined;
   const settingsChange: FileChange = {
-    after:
-      listedMap === undefined
-        ? settings
-        : {
-            ...settings,
-            variables: await pulledVariableMap({
-              actualMap: actualSettings.variables,
-              github,
-              listedMap,
-              target,
-            }),
-          },
+    after: alignSettings(
+      actualSettings,
+      setup.repositorySettings ?? defaultSettingsShape(actualSettings),
+    ),
     before: setup.repositorySettings as Record<string, unknown> | undefined,
     label: `settings of ${target.fullName}`,
     path: `${setup.directory}/repository-settings.json`,

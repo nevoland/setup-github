@@ -168,8 +168,31 @@ test("turns on GitHub Pages, or updates its settings when they differ", async ()
   ]);
 });
 
-test("creates the missing variables and updates those that differ, leaving the others", async () => {
-  const variablesPath = "repos/owner/name/actions/variables";
+const variablesPath = "repos/owner/name/actions/variables";
+
+/**
+ * Routes that answer the variables of the repository from `variableMap`, and its Actions secrets with `BOT_PRIVATE_KEY`, so that `BOT_CLIENT_ID` holds the credentials of a bot.
+ */
+function variableRouteMap(
+  variableMap: Record<string, string>,
+): Record<string, FakeRoute> {
+  return {
+    "GET repos/owner/name/actions/secrets": {
+      body: { secrets: [{ name: "BOT_PRIVATE_KEY" }], total_count: 1 },
+    },
+    [`GET ${variablesPath}`]: {
+      body: {
+        total_count: Object.keys(variableMap).length,
+        variables: Object.entries(variableMap).map(([name, value]) => ({
+          name,
+          value,
+        })),
+      },
+    },
+  };
+}
+
+test("makes the variables match the file, apart from the credentials of bots that it doesn't list", async () => {
   const { lineList, requestList } = await sync(
     {
       variables: {
@@ -179,16 +202,13 @@ test("creates the missing variables and updates those that differ, leaving the o
       },
     },
     {
-      [`GET ${variablesPath}`]: {
-        body: {
-          total_count: 3,
-          variables: [
-            { name: "BOT_CLIENT_ID", value: "client" },
-            { name: "PACKAGE_REGISTRY", value: "https://npm.pkg.github.com" },
-            { name: "UNCHANGED", value: "value" },
-          ],
-        },
-      },
+      ...variableRouteMap({
+        BOT_CLIENT_ID: "client",
+        OLD: "value",
+        PACKAGE_REGISTRY: "https://npm.pkg.github.com",
+        UNCHANGED: "value",
+      }),
+      [`DELETE ${variablesPath}/OLD`]: { status: 204 },
       [`PATCH ${variablesPath}/PACKAGE_REGISTRY`]: { status: 204 },
       [`POST ${variablesPath}`]: { status: 201 },
     },
@@ -196,28 +216,77 @@ test("creates the missing variables and updates those that differ, leaving the o
   expect(changeList(requestList)).toEqual([
     `PATCH ${variablesPath}/PACKAGE_REGISTRY`,
     `POST ${variablesPath}`,
+    `DELETE ${variablesPath}/OLD`,
   ]);
-  expect(requestList.slice(1).map(({ body }) => body)).toEqual([
+  expect(
+    requestList
+      .filter(({ method }) => method !== "GET" && method !== "DELETE")
+      .map(({ body }) => body),
+  ).toEqual([
     { name: "PACKAGE_REGISTRY", value: "https://registry.npmjs.org" },
     { name: "SITE_URL", value: "https://example.test" },
   ]);
   expect(lineList).toEqual([
     'change: Set the PACKAGE_REGISTRY variable to "https://registry.npmjs.org"',
     'change: Created the SITE_URL variable, set to "https://example.test"',
+    "change: Deleted the OLD variable, which .github/repository-settings.json doesn't list",
   ]);
 });
 
-test("shows only the variables that the file lists in the diff of a dry run", async () => {
-  const { lineList, requestList } = await sync(
+test("deletes the variables that the file doesn't list, even when the others match", async () => {
+  const deleted = await sync(
     { variables: { PACKAGE_REGISTRY: "https://registry.npmjs.org" } },
     {
-      "GET repos/owner/name/actions/variables": {
-        body: {
-          total_count: 1,
-          variables: [{ name: "BOT_CLIENT_ID", value: "client" }],
-        },
-      },
+      ...variableRouteMap({
+        PACKAGE_REGISTRY: "https://registry.npmjs.org",
+        SITE_URL: "https://example.test",
+      }),
+      [`DELETE ${variablesPath}/SITE_URL`]: { status: 204 },
     },
+  );
+  expect(changeList(deleted.requestList)).toEqual([
+    `DELETE ${variablesPath}/SITE_URL`,
+  ]);
+  const emptied = await sync(
+    { variables: {} },
+    {
+      ...variableRouteMap({ BOT_CLIENT_ID: "client", SITE_URL: "value" }),
+      [`DELETE ${variablesPath}/SITE_URL`]: { status: 204 },
+    },
+  );
+  expect(changeList(emptied.requestList)).toEqual([
+    `DELETE ${variablesPath}/SITE_URL`,
+  ]);
+  const unchanged = await sync(
+    { variables: { PACKAGE_REGISTRY: "https://registry.npmjs.org" } },
+    variableRouteMap({
+      BOT_CLIENT_ID: "client",
+      PACKAGE_REGISTRY: "https://registry.npmjs.org",
+    }),
+  );
+  expect(changeList(unchanged.requestList)).toEqual([]);
+});
+
+test("syncs the credentials of a bot like any variable when the file lists them", async () => {
+  const { requestList } = await sync(
+    { variables: { BOT_CLIENT_ID: "new-client" } },
+    {
+      ...variableRouteMap({ BOT_CLIENT_ID: "client" }),
+      [`PATCH ${variablesPath}/BOT_CLIENT_ID`]: { status: 204 },
+    },
+  );
+  expect(changeList(requestList)).toEqual([
+    `PATCH ${variablesPath}/BOT_CLIENT_ID`,
+  ]);
+});
+
+test("shows the variables to delete as removed lines in the diff of a dry run", async () => {
+  const { lineList, requestList } = await sync(
+    { variables: { PACKAGE_REGISTRY: "https://registry.npmjs.org" } },
+    variableRouteMap({
+      BOT_CLIENT_ID: "client",
+      SITE_URL: "https://example.test",
+    }),
     {},
     true,
   );
@@ -226,12 +295,12 @@ test("shows only the variables that the file lists in the diff of a dry run", as
     "change: Would update the settings of owner/name from .github/repository-settings.json",
     "--- GitHub",
     "+++ .github/repository-settings.json",
-    "@@ -1,3 +1,5 @@",
+    "@@ -1,5 +1,5 @@",
     " {",
-    '-  "variables": {}',
-    '+  "variables": {',
+    '   "variables": {',
+    '-    "SITE_URL": "https://example.test"',
     '+    "PACKAGE_REGISTRY": "https://registry.npmjs.org"',
-    "+  }",
+    "   }",
     " }",
   ]);
 });

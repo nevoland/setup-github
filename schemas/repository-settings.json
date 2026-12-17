@@ -440,7 +440,7 @@
         "type": "string",
         "description": "The value of the variable."
       },
-      "description": "Variables of the repository for GitHub Actions, each with its value, keyed by its name in upper case, such as `PACKAGE_REGISTRY`: each one is created with `POST /repos/{owner}/{repo}/actions/variables` when missing, or updated with `PATCH /repos/{owner}/{repo}/actions/variables/{name}` when its value differs. Variables that the file doesn't list stay as they are. Anyone who can read the file sees their values, so keep secrets out of it.",
+      "description": "Variables of the repository for GitHub Actions, each with its value, keyed by its name in upper case, such as `PACKAGE_REGISTRY`, which the variables of the repository match exactly: each one is created with `POST /repos/{owner}/{repo}/actions/variables` when missing, or updated with `PATCH /repos/{owner}/{repo}/actions/variables/{name}` when its value differs, and each other variable is deleted with `DELETE /repos/{owner}/{repo}/actions/variables/{name}`, apart from the credentials of bots that `setup-github --bots` manages. Anyone who can read the file sees their values, so keep secrets out of it.",
       "propertyNames": {
         "description": "Name of the variable: upper case letters, digits and underscores, starting with neither a digit nor `GITHUB_`.",
         "pattern": "^(?!GITHUB_)[A-Z_][A-Z0-9_]*$"
