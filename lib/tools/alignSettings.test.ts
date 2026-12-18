@@ -23,8 +23,29 @@ test("lists every variable of GitHub, those of the file first, and the other set
   ]);
 });
 
-test("leaves out the variables when the file doesn't set them", () => {
-  expect(alignSettings(actual, { vulnerability_alerts: false })).toEqual({
+test("lists every variable of GitHub after the other settings when the file doesn't set them", () => {
+  const settings = alignSettings(actual, { vulnerability_alerts: false });
+  expect(settings).toEqual({
+    variables: { PACKAGE_REGISTRY: "https://test", SITE_URL: "https://site" },
     vulnerability_alerts: true,
+  });
+  expect(Object.keys(settings)).toEqual(["vulnerability_alerts", "variables"]);
+});
+
+test("leaves out the variables only when GitHub has none and the file doesn't set them", () => {
+  expect(
+    alignSettings(
+      { variables: {}, vulnerability_alerts: true },
+      { vulnerability_alerts: false },
+    ),
+  ).toEqual({ vulnerability_alerts: true });
+  expect(
+    alignSettings(
+      { vulnerability_alerts: true },
+      { vulnerability_alerts: false },
+    ),
+  ).toEqual({ vulnerability_alerts: true });
+  expect(alignSettings({ variables: {} }, { variables: {} })).toEqual({
+    variables: {},
   });
 });

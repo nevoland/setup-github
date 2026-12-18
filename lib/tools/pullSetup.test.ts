@@ -9,6 +9,7 @@ import {
 } from "../../test/createFakeFetch.ts";
 import { createRecordingReporter } from "../../test/createRecordingReporter.ts";
 import { createTempDirectory } from "../../test/createTempDirectory.ts";
+import { createVariableRouteMap } from "../../test/createVariableRouteMap.ts";
 import type { Target } from "../types.ts";
 import { createGitHub } from "./createGitHub.ts";
 import { pullSetup } from "./pullSetup.ts";
@@ -84,6 +85,9 @@ const routeMap: Record<string, FakeRoute> = {
   },
 };
 
+/**
+ * Pulls the files of `directory` from GitHub, answered from `routes`, where the repository has no variables unless `routes` lists some.
+ */
 async function pull(
   directory: string,
   routes: Record<string, FakeRoute>,
@@ -97,7 +101,10 @@ async function pull(
     target?: Target;
   } = {},
 ) {
-  const { fetch, requestList } = createFakeFetch(routes);
+  const { fetch, requestList } = createFakeFetch({
+    ...createVariableRouteMap(),
+    ...routes,
+  });
   const { lineList, reporter } = createRecordingReporter();
   await pullSetup({
     dryRun,
@@ -228,6 +235,8 @@ test("updates the settings that repository-settings.json sets, and no others", a
     "repos/owner/name/rulesets",
     "repos/owner/name/vulnerability-alerts",
     "repos/owner/name/pages",
+    "repos/owner/name/actions/variables",
+    "repos/owner/name/actions/secrets",
   ]);
   const settings = await readJson(`${directory}/repository-settings.json`);
   expect(Object.keys(settings)).toEqual([
@@ -367,6 +376,33 @@ test("writes every variable of the repository, those of the file first, apart fr
     PACKAGE_REGISTRY: "https://registry.npmjs.org",
     RELEASE_BOT_CLIENT_ID: "release-client",
     SITE_URL: "https://example.test",
+  });
+});
+
+test("adds the variables of the repository when repository-settings.json doesn't set them, apart from the credentials of bots", async () => {
+  const directory = await createTempDirectory({
+    "repository-settings.json":
+      '{"$schema":"settings.json","repository":{"allow_auto_merge":true}}',
+  });
+  const { lineList } = await pull(directory, {
+    ...createVariableRouteMap(
+      {
+        BOT_CLIENT_ID: "client",
+        PACKAGE_REGISTRY: "https://registry.npmjs.org",
+      },
+      ["BOT_PRIVATE_KEY"],
+    ),
+    "GET repos/owner/name/rulesets": { body: [] },
+  });
+  expect(lineList).toEqual([
+    `change: Updated ${directory}/repository-settings.json from the settings of owner/name, changing variables`,
+  ]);
+  const settings = await readJson(`${directory}/repository-settings.json`);
+  expect(Object.keys(settings)).toEqual(["$schema", "repository", "variables"]);
+  expect(settings).toEqual({
+    $schema: "settings.json",
+    repository: { allow_auto_merge: true },
+    variables: { PACKAGE_REGISTRY: "https://registry.npmjs.org" },
   });
 });
 

@@ -53,17 +53,19 @@ const SECTION_LIST: (keyof RepositorySettings)[] = [
 ];
 
 /**
- * Tells whether GitHub's section `key` matches the file's: `variables` holds the same variables as the file, and the other sections hold at least what the file sets.
+ * Tells whether GitHub's section `key` matches the file's: `variables` holds the same variables as the file, none when the file doesn't set it, and the other sections hold at least what the file sets.
  */
 function sectionMatches(
   key: keyof RepositorySettings,
   settings: RepositorySettings,
   actual: RepositorySettings,
 ): boolean {
-  return key === "variables"
-    ? matches(settings.variables, actual.variables) &&
-        matches(actual.variables, settings.variables)
-    : matches(settings[key], actual[key]);
+  if (key !== "variables") {
+    return matches(settings[key], actual[key]);
+  }
+  const { variables: expectedMap = {} } = settings;
+  const { variables: actualMap = {} } = actual;
+  return matches(expectedMap, actualMap) && matches(actualMap, expectedMap);
 }
 
 function describe(changeList: [string, unknown][]): string {
@@ -183,7 +185,7 @@ const SECTION_WRITER_MAP: Record<
 };
 
 /**
- * Applies the repository settings that differ from the current ones, in this order: `repository`, `workflow_permissions`, `vulnerability_alerts`, `automated_security_fixes`, `pages` and `variables`. Settings that `settings` doesn't mention stay as they are, and Dependabot security updates that are already on aren't turned on again, which would wake a paused Dependabot. `variables` makes the variables of the repository match it exactly: each one it lists is created or updated, and each other one is deleted, apart from the credentials of bots that it doesn't list, which `--bots` manages. A dry run applies none, and reports the diff between GitHub's settings and the file instead, when they differ.
+ * Applies the repository settings that differ from the current ones, in this order: `repository`, `workflow_permissions`, `vulnerability_alerts`, `automated_security_fixes`, `pages` and `variables`. Settings that `settings` doesn't mention stay as they are, apart from the variables, and Dependabot security updates that are already on aren't turned on again, which would wake a paused Dependabot. The variables of the repository match `variables` exactly, or none when `settings` doesn't set it: each one it lists is created or updated, and each other one is deleted, apart from the credentials of bots that it doesn't list, which `--bots` manages. A dry run applies none, and reports the diff between GitHub's settings and the file instead, when they differ.
  */
 export async function syncRepositorySettings({
   current,
@@ -194,7 +196,10 @@ export async function syncRepositorySettings({
   settings,
   target,
 }: RepositorySettingsSync): Promise<void> {
-  const sectionList = SECTION_LIST.filter((key) => settings[key] !== undefined);
+  // The file lists every variable of the repository, even without `variables`
+  const sectionList = SECTION_LIST.filter(
+    (key) => key === "variables" || settings[key] !== undefined,
+  );
   const actual = await fetchRepositorySettings({
     github,
     listedVariableList: Object.keys(settings.variables ?? {}),

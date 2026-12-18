@@ -7,6 +7,7 @@ import {
 } from "../../test/createFakeFetch.ts";
 import { createRecordingReporter } from "../../test/createRecordingReporter.ts";
 import { createTempDirectory } from "../../test/createTempDirectory.ts";
+import { createVariableRouteMap } from "../../test/createVariableRouteMap.ts";
 import { syncRepository } from "./syncRepository.ts";
 
 const fileMap = {
@@ -68,6 +69,7 @@ async function sync(
       },
     },
     ...botRouteMap,
+    ...createVariableRouteMap(),
     ...routeMap,
   });
   const { lineList, reporter } = createRecordingReporter();
@@ -243,6 +245,10 @@ test("pulls the files from GitHub, after which a run finds nothing to change", a
       },
     },
     ...botRouteMap,
+    // A variable that the settings file doesn't list yet
+    ...createVariableRouteMap({
+      PACKAGE_REGISTRY: "https://registry.npmjs.org",
+    }),
     "GET repos/owner/name/rulesets": {
       body: [
         { id: 1, name: "main", source_type: "Repository" },
@@ -277,13 +283,13 @@ test("pulls the files from GitHub, after which a run finds nothing to change", a
   }
   expect(await run({ dryRun: true, pull: true })).toEqual([
     `info: Comparing ${directory} with owner/name (dry run: nothing changes)`,
-    `change: Would update ${directory}/repository-settings.json from the settings of owner/name, changing repository`,
+    `change: Would update ${directory}/repository-settings.json from the settings of owner/name, changing repository, variables`,
     `change: Would update ${directory}/rulesets/main.json from the main ruleset, changing enforcement, target`,
     "info: Nothing changed: run setup-github --pull without --dry-run to make these changes",
   ]);
   expect(await run({ pull: true })).toEqual([
     `info: Syncing ${directory} with owner/name`,
-    `change: Updated ${directory}/repository-settings.json from the settings of owner/name, changing repository`,
+    `change: Updated ${directory}/repository-settings.json from the settings of owner/name, changing repository, variables`,
     `change: Updated ${directory}/rulesets/main.json from the main ruleset, changing enforcement, target`,
   ]);
   expect(await run({ dryRun: true })).toEqual([
