@@ -46,7 +46,7 @@ Bots belong to the owner of the repository rather than to the repository itself,
 npm run setup:github -- --bots
 ```
 
-It also runs without an install, with `npx setup-github`, `bunx --bun setup-github` or `deno run -A npm:setup-github`. `setup-github --help` prints a summary of its usage.
+It also runs without an install, with `npx setup-github`, `bunx --bun setup-github` or `deno run -A npm:setup-github`. `setup-github --help` prints a summary of its usage, and `setup-github --version` its version.
 
 ### Access
 

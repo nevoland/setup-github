@@ -19,6 +19,7 @@ function parseOptions() {
         "private-key": { multiple: true, type: "string" },
         pull: { type: "boolean" },
         repository: { type: "string" },
+        version: { type: "boolean" },
       },
     }).values;
   } catch (error) {
@@ -33,6 +34,8 @@ if (options === undefined) {
   process.exitCode = 2;
 } else if (options.help === true) {
   process.stdout.write(helpText(await readVersion()));
+} else if (options.version === true) {
+  process.stdout.write(`${await readVersion()}\n`);
 } else {
   try {
     await syncRepository({
