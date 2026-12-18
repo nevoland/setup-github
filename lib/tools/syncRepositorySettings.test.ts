@@ -6,6 +6,7 @@ import {
   createFakeFetch,
 } from "../../test/createFakeFetch.ts";
 import { createRecordingReporter } from "../../test/createRecordingReporter.ts";
+import { createVariableRouteMap } from "../../test/createVariableRouteMap.ts";
 import type { RepositorySettings } from "../types.ts";
 import { createGitHub } from "./createGitHub.ts";
 import { syncRepositorySettings } from "./syncRepositorySettings.ts";
@@ -16,13 +17,30 @@ const target = {
   owner: "owner",
 };
 
+const variablesPath = "repos/owner/name/actions/variables";
+
+/**
+ * Routes that answer the variables of the repository from `variableMap`, and its Actions secrets with `BOT_PRIVATE_KEY`, so that `BOT_CLIENT_ID` holds the credentials of a bot.
+ */
+function variableRouteMap(
+  variableMap: Record<string, string>,
+): Record<string, FakeRoute> {
+  return createVariableRouteMap(variableMap, ["BOT_PRIVATE_KEY"]);
+}
+
+/**
+ * Syncs `settings` with GitHub's, answered from `routeMap`, where the repository has no variables unless `routeMap` lists some.
+ */
 async function sync(
   settings: RepositorySettings,
   routeMap: Record<string, FakeRoute>,
   current: Record<string, unknown> = {},
   dryRun = false,
 ) {
-  const { fetch, requestList } = createFakeFetch(routeMap);
+  const { fetch, requestList } = createFakeFetch({
+    ...createVariableRouteMap(),
+    ...routeMap,
+  });
   const { lineList, reporter } = createRecordingReporter();
   await syncRepositorySettings({
     current,
@@ -54,7 +72,7 @@ test("patches only the repository settings that differ", async () => {
     { allow_auto_merge: false, allow_squash_merge: true },
   );
   expect(changeList(requestList)).toEqual(["PATCH repos/owner/name"]);
-  expect(requestList[0]?.body).toEqual({
+  expect(requestList.find(({ method }) => method === "PATCH")?.body).toEqual({
     allow_auto_merge: true,
     delete_branch_on_merge: true,
   });
@@ -78,7 +96,9 @@ test("applies the workflow token permissions, or warns when the organization set
     [`GET ${workflowPath}`]: current,
     [`PUT ${workflowPath}`]: { status: 204 },
   });
-  expect(applied.requestList[1]?.body).toEqual({
+  expect(
+    applied.requestList.find(({ method }) => method === "PUT")?.body,
+  ).toEqual({
     can_approve_pull_request_reviews: false,
     default_workflow_permissions: "read",
   });
@@ -168,30 +188,6 @@ test("turns on GitHub Pages, or updates its settings when they differ", async ()
   ]);
 });
 
-const variablesPath = "repos/owner/name/actions/variables";
-
-/**
- * Routes that answer the variables of the repository from `variableMap`, and its Actions secrets with `BOT_PRIVATE_KEY`, so that `BOT_CLIENT_ID` holds the credentials of a bot.
- */
-function variableRouteMap(
-  variableMap: Record<string, string>,
-): Record<string, FakeRoute> {
-  return {
-    "GET repos/owner/name/actions/secrets": {
-      body: { secrets: [{ name: "BOT_PRIVATE_KEY" }], total_count: 1 },
-    },
-    [`GET ${variablesPath}`]: {
-      body: {
-        total_count: Object.keys(variableMap).length,
-        variables: Object.entries(variableMap).map(([name, value]) => ({
-          name,
-          value,
-        })),
-      },
-    },
-  };
-}
-
 test("makes the variables match the file, apart from the credentials of bots that it doesn't list", async () => {
   const { lineList, requestList } = await sync(
     {
@@ -267,6 +263,26 @@ test("deletes the variables that the file doesn't list, even when the others mat
   expect(changeList(unchanged.requestList)).toEqual([]);
 });
 
+test("deletes every variable of the repository when the file doesn't set variables, apart from the credentials of bots", async () => {
+  const { lineList, requestList } = await sync(
+    { repository: { allow_auto_merge: true } },
+    {
+      ...variableRouteMap({
+        BOT_CLIENT_ID: "client",
+        PACKAGE_REGISTRY: "https://registry.npmjs.org",
+      }),
+      [`DELETE ${variablesPath}/PACKAGE_REGISTRY`]: { status: 204 },
+    },
+    { allow_auto_merge: true },
+  );
+  expect(changeList(requestList)).toEqual([
+    `DELETE ${variablesPath}/PACKAGE_REGISTRY`,
+  ]);
+  expect(lineList).toEqual([
+    "change: Deleted the PACKAGE_REGISTRY variable, which .github/repository-settings.json doesn't list",
+  ]);
+});
+
 test("syncs the credentials of a bot like any variable when the file lists them", async () => {
   const { requestList } = await sync(
     { variables: { BOT_CLIENT_ID: "new-client" } },
@@ -300,6 +316,33 @@ test("shows the variables to delete as removed lines in the diff of a dry run", 
     '   "variables": {',
     '-    "SITE_URL": "https://example.test"',
     '+    "PACKAGE_REGISTRY": "https://registry.npmjs.org"',
+    "   }",
+    " }",
+  ]);
+});
+
+test("shows the variables to delete in a dry run when the file doesn't set variables", async () => {
+  const { lineList, requestList } = await sync(
+    { repository: { allow_auto_merge: true } },
+    variableRouteMap({
+      BOT_CLIENT_ID: "client",
+      PACKAGE_REGISTRY: "https://registry.npmjs.org",
+    }),
+    { allow_auto_merge: true },
+    true,
+  );
+  expect(changeList(requestList)).toEqual([]);
+  expect(lineList).toEqual([
+    "change: Would update the settings of owner/name from .github/repository-settings.json",
+    "--- GitHub",
+    "+++ .github/repository-settings.json",
+    "@@ -1,8 +1,5 @@",
+    " {",
+    '   "repository": {',
+    '     "allow_auto_merge": true',
+    "-  },",
+    '-  "variables": {',
+    '-    "PACKAGE_REGISTRY": "https://registry.npmjs.org"',
     "   }",
     " }",
   ]);

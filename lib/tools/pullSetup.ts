@@ -263,7 +263,7 @@ async function applyFileChange(
  *
  * - Writes each ruleset of the repository in the format of a ruleset file, to the file that describes it, in the order of its keys and array items, or else to a new file named after it. A bypass actor that is a GitHub App that the file names by `actor_slug` keeps that slug. In a new file, a GitHub App that another file names by `actor_slug`, or that the organization installed, is named by its slug.
  * - Deletes the ruleset files whose ruleset GitHub doesn't have.
- * - Refreshes the values of the settings that `repository-settings.json` sets, or writes the settings of the README's example when it's missing. Its `variables` take every variable of the repository, those that it lists first, apart from the credentials of bots that it doesn't list.
+ * - Refreshes the values of the settings that `repository-settings.json` sets, or writes the settings of the README's example when it's missing. Its `variables` take every variable of the repository, those that it lists first, apart from the credentials of bots that it doesn't list, and are added when it doesn't set them but the repository has variables.
  *
  * It never writes bot files, and files that already match aren't rewritten. A dry run writes nothing, and reports each file that would change, with its diff.
  */
@@ -309,7 +309,10 @@ export async function pullSetup({
     github,
     listedVariableList: Object.keys(setup.repositorySettings?.variables ?? {}),
     repository,
-    sectionList: Object.keys(shape) as (keyof RepositorySettings)[],
+    // The file lists every variable of the repository, even without `variables`
+    sectionList: [
+      ...new Set([...Object.keys(shape), "variables"]),
+    ] as (keyof RepositorySettings)[],
     target,
   });
   const settingsChange: FileChange = {

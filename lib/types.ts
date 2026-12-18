@@ -59,7 +59,7 @@ export interface RepositorySettings {
   pages?: Record<string, unknown>;
   repository?: Record<string, unknown>;
   /**
-   * Value of each variable of the repository for GitHub Actions, keyed by name, such as `{ "PACKAGE_REGISTRY": "https://registry.npmjs.org" }`.
+   * Value of each variable of the repository for GitHub Actions, keyed by name, such as `{ "PACKAGE_REGISTRY": "https://registry.npmjs.org" }`. In the file, a missing `variables` stands for no variables.
    */
   variables?: Record<string, string>;
   vulnerability_alerts?: boolean;

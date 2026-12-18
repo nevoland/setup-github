@@ -161,7 +161,7 @@ function repositorySettingsSchema(description: Description): Schema {
     $schema: DRAFT,
     additionalProperties: false,
     description:
-      "Settings of the repository, synced by setup-github: each key holds the request body of a GitHub endpoint, and settings that the file doesn't mention stay as they are.",
+      "Settings of the repository, synced by setup-github: each key holds the request body of a GitHub endpoint, and settings that the file doesn't mention stay as they are, apart from the variables of the repository, which match `variables` even when the file leaves it out.",
     properties: {
       $schema: SCHEMA_PROPERTY,
       automated_security_fixes: {
@@ -185,7 +185,7 @@ function repositorySettingsSchema(description: Description): Schema {
       variables: {
         additionalProperties: variableProperties.value,
         description:
-          "Variables of the repository for GitHub Actions, each with its value, keyed by its name in upper case, such as `PACKAGE_REGISTRY`, which the variables of the repository match exactly: each one is created with `POST /repos/{owner}/{repo}/actions/variables` when missing, or updated with `PATCH /repos/{owner}/{repo}/actions/variables/{name}` when its value differs, and each other variable is deleted with `DELETE /repos/{owner}/{repo}/actions/variables/{name}`, apart from the credentials of bots that `setup-github --bots` manages. Anyone who can read the file sees their values, so keep secrets out of it.",
+          "Variables of the repository for GitHub Actions, each with its value, keyed by its name in upper case, such as `PACKAGE_REGISTRY`, which the variables of the repository match exactly: each one is created with `POST /repos/{owner}/{repo}/actions/variables` when missing, or updated with `PATCH /repos/{owner}/{repo}/actions/variables/{name}` when its value differs, and each other variable is deleted with `DELETE /repos/{owner}/{repo}/actions/variables/{name}`, even when the file leaves out `variables`, apart from the credentials of bots that `setup-github --bots` manages. Anyone who can read the file sees their values, so keep secrets out of it.",
         propertyNames: {
           description:
             "Name of the variable: upper case letters, digits and underscores, starting with neither a digit nor `GITHUB_`.",

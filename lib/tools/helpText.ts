@@ -19,10 +19,10 @@ Each run makes GitHub match the files, in this order:
                                        "actor_slug" replaced by the "actor_id"
                                        of its GitHub App
   2. .github/repository-settings.json  Repository settings: applied when they
-                                       differ, others stay as they are; with
-                                       "variables", other variables of the
-                                       repository are deleted, apart from bot
-                                       credentials
+                                       differ, others stay as they are;
+                                       variables that "variables" doesn't
+                                       list are deleted, even without it,
+                                       apart from bot credentials
   3. Rulesets of the repository that have no file are deleted.
 
 With --bots, the GitHub Apps of the owner match .github/bots/<name>.json
