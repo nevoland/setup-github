@@ -59,6 +59,7 @@ Options:
                                 between GitHub and each file, without
                                 changing anything
   -h, --help                    Prints this summary
+  --version                     Prints the version
 
 Environment:
   GH_TOKEN, GITHUB_TOKEN        Token with the repo and workflow scopes, plus

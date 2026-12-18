@@ -22,3 +22,7 @@ test("describes the pull", () => {
 test("describes the bot sync", () => {
   expect(helpText("1.0.0")).toContain("--bots");
 });
+
+test("describes the version option", () => {
+  expect(helpText("1.0.0")).toContain("--version");
+});
