@@ -244,6 +244,15 @@ Would update .github/rulesets/reviews.json from the reviews ruleset, changing ru
 
 A pull only reads, through a client that refuses every request other than `GET`. It still needs admin access to the repository, since GitHub only shows the bypass list of a ruleset to those who can edit it, and the Dependabot settings to admins.
 
+## Repository variables
+
+The workflows of this repository read these variables:
+
+- `BOT_CLIENT_ID`: Client identifier of the `<owner>` GitHub App, stored with its `BOT_PRIVATE_KEY` secret by `setup-github --bots` (see [Bots](#bots)). Without it, Dependabot updates don't merge on their own, "Update Node" doesn't run, and releases use the workflow's token.
+- `PACKAGE_REGISTRY`: Address of the registry that releases publish the package to: `https://registry.npmjs.org`. Without it, [releases](CONTRIBUTING.md#automatic-release) are off. Releases also need the `NPM_TOKEN` secret, unless "Publish release" is a trusted publisher of the package (see [Repository setup](CONTRIBUTING.md#repository-setup)).
+
+`.github/repository-settings.json` sets `PACKAGE_REGISTRY` in its [`variables`](#repository-settings): `npm run setup:github` deletes the repository variables that the file doesn't list, apart from the credentials of bots.
+
 ## Contributing
 
 [CONTRIBUTING.md](CONTRIBUTING.md) describes how to set up, test and release this project, and the conventions its code follows.
