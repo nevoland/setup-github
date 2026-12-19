@@ -14,29 +14,23 @@ import type {
 import { topicFromKeyword } from "./topicFromKeyword.ts";
 import { withoutSchema } from "./withoutSchema.ts";
 
-const SETTING_TYPE_MAP: Record<keyof RepositorySettings, "boolean" | "object"> =
-  {
-    automated_security_fixes: "boolean",
-    pages: "object",
-    repository: "object",
-    variables: "object",
-    vulnerability_alerts: "boolean",
-    workflow_permissions: "object",
-  };
+const SETTING_TYPE_MAP: Record<
+  keyof RepositorySettings,
+  "array" | "boolean" | "object"
+> = {
+  automated_security_fixes: "boolean",
+  pages: "object",
+  repository: "object",
+  topics: "array",
+  variables: "object",
+  vulnerability_alerts: "boolean",
+  workflow_permissions: "object",
+};
 
 /**
  * Names that GitHub accepts for a variable, in upper case, as GitHub stores them.
  */
 const VARIABLE_NAME_PATTERN = /^(?!GITHUB_)[A-Z_][A-Z0-9_]*$/;
-
-/**
- * Keys of the `repository` settings that `package.json` sets instead, with the key of `package.json` that sets each.
- */
-const PACKAGE_SETTING_KEY_MAP: Record<string, string> = {
-  description: "description",
-  keywords: "keywords",
-  topics: "keywords",
-};
 
 /**
  * Topics that GitHub accepts: at most 50 lower case letters, digits and dashes, starting with a letter or a digit.
@@ -142,18 +136,72 @@ function checkVariables(path: string, variables: object): void {
   });
 }
 
-function checkRepository(path: string, repository: object): void {
-  const key = Object.keys(repository).find((name) =>
-    Object.hasOwn(PACKAGE_SETTING_KEY_MAP, name),
+/**
+ * Checks that `repository` leaves the topics to `topics`, or to `package.json` when `packagePath` is set, which also sets the description.
+ */
+function checkRepository(
+  path: string,
+  repository: object,
+  packagePath: string | undefined,
+): void {
+  const topicKey = Object.keys(repository).find(
+    (key) => key === "keywords" || key === "topics",
   );
-  if (key !== undefined) {
+  if (topicKey !== undefined) {
     throw new Error(
-      `${path} sets "${key}" in "repository", which package.json sets instead: set "${PACKAGE_SETTING_KEY_MAP[key]}" in package.json.`,
+      packagePath === undefined
+        ? `${path} sets "${topicKey}" in "repository": list the topics in "topics" instead.`
+        : `${path} sets "${topicKey}" in "repository", which ${packagePath} sets instead, in "keywords".`,
+    );
+  }
+  if (packagePath !== undefined && Object.hasOwn(repository, "description")) {
+    throw new Error(
+      `${path} sets "description" in "repository", which ${packagePath} sets instead, in "description".`,
     );
   }
 }
 
-function toRepositorySettings({ path, value }: JsonFile): RepositorySettings {
+/**
+ * Checks that `topicList` holds at most 20 distinct topics that GitHub takes as they are, unless `packagePath` is set, whose keywords set the topics instead.
+ */
+function checkTopics(
+  path: string,
+  topicList: unknown[],
+  packagePath: string | undefined,
+): void {
+  if (packagePath !== undefined) {
+    throw new Error(
+      `${path} sets "topics", which ${packagePath} sets instead, in "keywords".`,
+    );
+  }
+  const invalid = topicList.find(
+    (topic) => typeof topic !== "string" || !TOPIC_PATTERN.test(topic),
+  );
+  if (invalid !== undefined) {
+    throw new Error(
+      `${path} lists ${JSON.stringify(invalid)} in "topics", which GitHub can't take as a topic: a topic holds at most 50 lower case letters, digits and dashes, and starts with a letter or a digit.`,
+    );
+  }
+  const repeated = topicList.find(
+    (topic, index) => topicList.indexOf(topic) !== index,
+  );
+  if (repeated !== undefined) {
+    throw new Error(`${path} lists the "${repeated}" topic twice.`);
+  }
+  if (topicList.length > TOPIC_COUNT_LIMIT) {
+    throw new Error(
+      `${path} lists ${topicList.length} topics, while a GitHub repository takes at most ${TOPIC_COUNT_LIMIT}.`,
+    );
+  }
+}
+
+/**
+ * Returns the settings of a `repository-settings.json` file, once checked. `packagePath` is the path of the `package.json` next to its folder, if any, which sets the description and topics instead.
+ */
+function toRepositorySettings(
+  { path, value }: JsonFile,
+  packagePath: string | undefined,
+): RepositorySettings {
   Object.entries(value).forEach(([key, setting]) => {
     const type = SETTING_TYPE_MAP[key as keyof RepositorySettings];
     if (type === undefined) {
@@ -161,8 +209,11 @@ function toRepositorySettings({ path, value }: JsonFile): RepositorySettings {
         `${path} sets "${key}", which is none of ${Object.keys(SETTING_TYPE_MAP).join(", ")}.`,
       );
     }
-    const actualType =
-      setting == null || Array.isArray(setting) ? "other" : typeof setting;
+    const actualType = Array.isArray(setting)
+      ? "array"
+      : setting == null
+        ? "other"
+        : typeof setting;
     if (actualType !== type) {
       throw new Error(`${path} must set "${key}" to a JSON ${type}.`);
     }
@@ -170,7 +221,10 @@ function toRepositorySettings({ path, value }: JsonFile): RepositorySettings {
       checkVariables(path, setting as object);
     }
     if (key === "repository") {
-      checkRepository(path, setting as object);
+      checkRepository(path, setting as object, packagePath);
+    }
+    if (key === "topics") {
+      checkTopics(path, setting as unknown[], packagePath);
     }
   });
   return value as RepositorySettings;
@@ -220,7 +274,7 @@ function checkUniqueNames(rulesetList: RulesetFile[]): void {
 }
 
 /**
- * Reads the setup described in `directory`, without the `$schema` key of each file: `rulesets/*.json` and `repository-settings.json`, both optional, along with the `package.json` of the folder that holds `directory`, also optional, whose description must be a string, and whose keywords must stand for at most 20 GitHub topics, as `topicFromKeyword` turns them into topics. The `repository` settings of `repository-settings.json` can't set `description`, `keywords` or `topics`, which `package.json` sets instead. With `bots`, it only reads `bots/*.json`, whose folder must exist, since `--bots` deletes the bots that have no file.
+ * Reads the setup described in `directory`, without the `$schema` key of each file: `rulesets/*.json` and `repository-settings.json`, both optional, along with the `package.json` of the folder that holds `directory`, also optional, whose description must be a string, and whose keywords must stand for at most 20 GitHub topics, as `topicFromKeyword` turns them into topics. `repository-settings.json` lists the topics in `topics`, and its `repository` settings can't set them. When `package.json` exists, it sets the description and topics instead, so `repository-settings.json` can't set `topics`, nor `description` in `repository`. With `bots`, it only reads `bots/*.json`, whose folder must exist, since `--bots` deletes the bots that have no file.
  */
 export async function readSetup(
   directory = ".github",
@@ -258,7 +312,7 @@ export async function readSetup(
     repositorySettings:
       settingsFile === undefined
         ? undefined
-        : toRepositorySettings(settingsFile),
+        : toRepositorySettings(settingsFile, packageJsonFile?.path),
     rulesetList,
   };
 }

@@ -323,7 +323,9 @@ test("writes the settings of the README's example when repository-settings.json 
         allow_rebase_merge: false,
         allow_squash_merge: true,
         delete_branch_on_merge: true,
+        description: "Tool",
         full_name: "owner/name",
+        topics: ["github", "cli"],
       },
     },
   );
@@ -334,6 +336,7 @@ test("writes the settings of the README's example when repository-settings.json 
   expect(Object.keys(settings)).toEqual([
     "$schema",
     "repository",
+    "topics",
     "workflow_permissions",
     "vulnerability_alerts",
     "automated_security_fixes",
@@ -350,7 +353,9 @@ test("writes the settings of the README's example when repository-settings.json 
       allow_rebase_merge: false,
       allow_squash_merge: true,
       delete_branch_on_merge: true,
+      description: "Tool",
     },
+    topics: ["github", "cli"],
     variables: { PACKAGE_REGISTRY: "https://registry.npmjs.org" },
     vulnerability_alerts: true,
     workflow_permissions: {
@@ -358,6 +363,7 @@ test("writes the settings of the README's example when repository-settings.json 
       default_workflow_permissions: "read",
     },
   });
+  expect(Object.keys(settings.repository as object)[0]).toBe("description");
 });
 
 test("writes every variable of the repository, those of the file first, apart from the credentials of bots that it doesn't list", async () => {
@@ -657,4 +663,58 @@ test("shows the diff from package.json to the description and topics of the repo
     keywords: ["cli", "removed"],
     name: "package",
   });
+});
+
+test("adds the topics of the repository to repository-settings.json without a package.json", async () => {
+  const directory = await createTempDirectory({
+    "repository-settings.json":
+      '{"repository":{"allow_auto_merge":true,"description":"Old"}}',
+  });
+  const { lineList } = await pull(
+    directory,
+    { "GET repos/owner/name/rulesets": { body: [] } },
+    {
+      repository: {
+        allow_auto_merge: true,
+        description: "Tool",
+        topics: ["cli"],
+      },
+    },
+  );
+  expect(lineList).toEqual([
+    `change: Updated ${directory}/repository-settings.json from the settings of owner/name, changing repository, topics`,
+  ]);
+  expect(await readJson(`${directory}/repository-settings.json`)).toEqual({
+    repository: { allow_auto_merge: true, description: "Tool" },
+    topics: ["cli"],
+  });
+});
+
+test("leaves the description and topics out of a new repository-settings.json when package.json sets them or the repository has none", async () => {
+  const root = await createTempDirectory({
+    "package.json": { description: "Tool", keywords: ["cli"], name: "tool" },
+    "plain/.github/.gitkeep": "",
+  });
+  const routeMap: Record<string, FakeRoute> = {
+    "GET repos/owner/name/actions/permissions/workflow": {
+      body: { default_workflow_permissions: "read" },
+    },
+    "GET repos/owner/name/rulesets": { body: [] },
+  };
+  await pull(`${root}/.github`, routeMap, {
+    repository: { description: "Tool", topics: ["cli"] },
+  });
+  await pull(`${root}/plain/.github`, routeMap, {
+    repository: { description: "", topics: [] },
+  });
+  const packagedSettings = await readJson(
+    `${root}/.github/repository-settings.json`,
+  );
+  const plainSettings = await readJson(
+    `${root}/plain/.github/repository-settings.json`,
+  );
+  expect(packagedSettings.topics).toBeUndefined();
+  expect(packagedSettings.repository).not.toHaveProperty("description");
+  expect(plainSettings.topics).toEqual([]);
+  expect(plainSettings.repository).not.toHaveProperty("description");
 });

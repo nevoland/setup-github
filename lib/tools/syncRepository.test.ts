@@ -195,6 +195,48 @@ test("sets the description and topics from the package.json next to the folder, 
   ]);
 });
 
+test("sets the description and topics from repository-settings.json without a package.json", async () => {
+  const directory = await createTempDirectory({
+    "repository-settings.json": {
+      repository: { description: "Tool" },
+      topics: ["cli"],
+    },
+  });
+  const { fetch, requestList } = createFakeFetch({
+    "GET repos/owner/name": {
+      body: {
+        description: "Old",
+        full_name: "owner/name",
+        owner: { login: "owner", type: "User" },
+        permissions: { admin: true },
+        topics: ["old"],
+      },
+    },
+    ...createVariableRouteMap(),
+    "GET repos/owner/name/branches": { body: [] },
+    "GET repos/owner/name/rulesets": { body: [] },
+    "PATCH repos/owner/name": { body: {} },
+    "PUT repos/owner/name/topics": { body: { names: [] } },
+  });
+  const { lineList, reporter } = createRecordingReporter();
+  await syncRepository({
+    directory,
+    env: { GH_TOKEN: "token" },
+    fetch,
+    reporter,
+    repository: "owner/name",
+  });
+  expect(changeList(requestList)).toEqual([
+    "PATCH repos/owner/name",
+    "PUT repos/owner/name/topics",
+  ]);
+  expect(lineList).toEqual([
+    `info: Syncing owner/name with ${directory}`,
+    'change: Set description to "Tool"',
+    `change: Updated the topics from ${directory}/repository-settings.json, adding cli, removing old`,
+  ]);
+});
+
 test("shows in a dry run that the topics go away when package.json has no keywords", async () => {
   const root = await createTempDirectory({
     ".github/rulesets/main.json": { name: "main" },

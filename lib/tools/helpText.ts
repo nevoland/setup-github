@@ -24,12 +24,15 @@ Each run makes GitHub match the files, in this order:
                                        differ, others stay as they are;
                                        variables that "variables" doesn't
                                        list are deleted, even without it,
-                                       apart from bot credentials
-  3. package.json                      Description and topics: set from
-                                       "description" and "keywords", in
-                                       lower case with dashes for spaces,
-                                       when they differ; none without them,
-                                       unchanged without the file
+                                       apart from bot credentials, and so are
+                                       the topics that "topics" doesn't list
+                                       when there's no package.json
+  3. package.json                      Description and topics, which
+                                       repository-settings.json sets without
+                                       it: set from "description" and
+                                       "keywords", in lower case with dashes
+                                       for spaces, when they differ; none
+                                       without them
   4. Rulesets of the repository that have no file are deleted.
   5. Classic branch protection rules are deleted, since ruleset files
      can't describe them.
@@ -53,7 +56,9 @@ With --pull, the files match GitHub instead, and GitHub stays as it is:
   .github/repository-settings.json     The settings it sets, updated, or those
                                        of the README's example when missing,
                                        with every variable of the repository
-                                       but bot credentials in "variables"
+                                       but bot credentials in "variables",
+                                       and every topic in "topics" when
+                                       there's no package.json
   package.json                         "description" and "keywords" set from
                                        GitHub, keeping the keywords that
                                        stand for a topic

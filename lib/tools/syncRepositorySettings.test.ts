@@ -36,6 +36,7 @@ async function sync(
   routeMap: Record<string, FakeRoute>,
   current: Record<string, unknown> = {},
   dryRun = false,
+  topicsFromPackage = false,
 ) {
   const { fetch, requestList } = createFakeFetch({
     ...createVariableRouteMap(),
@@ -55,6 +56,7 @@ async function sync(
     reporter,
     settings,
     target,
+    topicsFromPackage,
   });
   return { lineList, requestList };
 }
@@ -344,6 +346,71 @@ test("shows the variables to delete in a dry run when the file doesn't set varia
     '-  "variables": {',
     '-    "PACKAGE_REGISTRY": "https://registry.npmjs.org"',
     "   }",
+    " }",
+  ]);
+});
+
+const topicRouteMap: Record<string, FakeRoute> = {
+  "PUT repos/owner/name/topics": { body: { names: [] } },
+};
+
+test("makes the topics match the file, whatever their order", async () => {
+  const { lineList, requestList } = await sync(
+    { topics: ["cli", "github"] },
+    topicRouteMap,
+    { topics: ["github", "old"] },
+  );
+  expect(changeList(requestList)).toEqual(["PUT repos/owner/name/topics"]);
+  expect(requestList.at(-1)?.body).toEqual({ names: ["cli", "github"] });
+  expect(lineList).toEqual([
+    "change: Updated the topics from .github/repository-settings.json, adding cli, removing old",
+  ]);
+  const unchanged = await sync({ topics: ["cli", "github"] }, topicRouteMap, {
+    topics: ["github", "cli"],
+  });
+  expect(changeList(unchanged.requestList)).toEqual([]);
+});
+
+test("removes every topic when the file doesn't set topics, unless package.json sets them", async () => {
+  const { lineList, requestList } = await sync({}, topicRouteMap, {
+    topics: ["cli"],
+  });
+  expect(requestList.at(-1)?.body).toEqual({ names: [] });
+  expect(lineList).toEqual([
+    "change: Updated the topics from .github/repository-settings.json, removing cli",
+  ]);
+  const fromPackage = await sync(
+    {},
+    topicRouteMap,
+    { topics: ["cli"] },
+    false,
+    true,
+  );
+  expect(changeList(fromPackage.requestList)).toEqual([]);
+  expect(fromPackage.lineList).toEqual([]);
+});
+
+test("shows the topics to remove in a dry run when the file doesn't set topics", async () => {
+  const { lineList, requestList } = await sync(
+    { repository: { allow_auto_merge: true } },
+    topicRouteMap,
+    { allow_auto_merge: true, topics: ["cli"] },
+    true,
+  );
+  expect(changeList(requestList)).toEqual([]);
+  expect(lineList).toEqual([
+    "change: Would update the settings of owner/name from .github/repository-settings.json",
+    "--- GitHub",
+    "+++ .github/repository-settings.json",
+    "@@ -1,8 +1,5 @@",
+    " {",
+    '   "repository": {',
+    '     "allow_auto_merge": true',
+    "-  },",
+    '-  "topics": [',
+    '-    "cli"',
+    "-  ]",
+    "+  }",
     " }",
   ]);
 });

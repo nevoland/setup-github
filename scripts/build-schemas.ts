@@ -25,15 +25,6 @@ const OPENAPI_KEYWORD_LIST = [
   "xml",
 ];
 
-/**
- * Keys of the `repository` settings that `package.json` sets instead, with the key of `package.json` that sets each, as `readSetup` refuses them.
- */
-const PACKAGE_SETTING_KEY_MAP: Record<string, string> = {
-  description: "description",
-  keywords: "keywords",
-  topics: "keywords",
-};
-
 const SCHEMA_PROPERTY: Schema = {
   description:
     "Address of this file's JSON Schema, for editors: setup-github removes it before sending the file to GitHub.",
@@ -167,12 +158,11 @@ function repositorySettingsSchema(description: Description): Schema {
   const variable = requestBody(description, "actions/create-repo-variable");
   const variableProperties = variable.properties as Record<string, Schema>;
   const repository = requestBody(description, "repos/update");
-  const repositoryProperties = repository.properties as Record<string, Schema>;
   return {
     $schema: DRAFT,
     additionalProperties: false,
     description:
-      "Settings of the repository, synced by setup-github: each key holds the request body of a GitHub endpoint, and settings that the file doesn't mention stay as they are, apart from the variables of the repository, which match `variables` even when the file leaves it out.",
+      "Settings of the repository, synced by setup-github: each key holds the request body of a GitHub endpoint, and settings that the file doesn't mention stay as they are, apart from the variables and topics of the repository, which match `variables` and `topics` even when the file leaves them out.",
     properties: {
       $schema: SCHEMA_PROPERTY,
       automated_security_fixes: {
@@ -191,18 +181,26 @@ function repositorySettingsSchema(description: Description): Schema {
       repository: {
         ...repository,
         description:
-          "Settings of the repository: the request body of `PATCH /repos/{owner}/{repo}`, without `description`, which the `description` of `package.json` sets, nor `keywords` or `topics`, which its `keywords` set.",
+          "Settings of the repository: the request body of `PATCH /repos/{owner}/{repo}`. When a `package.json` sits next to the `.github` folder, its `description` sets the description of the repository instead, so `description` can't be set here. The topics go in `topics`.",
         properties: {
-          ...Object.fromEntries(
-            Object.entries(repositoryProperties).filter(
-              ([name]) => !Object.hasOwn(PACKAGE_SETTING_KEY_MAP, name),
-            ),
-          ),
+          ...(repository.properties as Record<string, Schema>),
           // Refused, rather than left out, since the request body takes other keys
-          ...Object.fromEntries(
-            Object.keys(PACKAGE_SETTING_KEY_MAP).map((name) => [name, false]),
-          ),
+          keywords: false,
+          topics: false,
         },
+      },
+      topics: {
+        description:
+          "Topics of the repository, which match them exactly, whatever their order, and none when the file leaves out `topics`, set with `PUT /repos/{owner}/{repo}/topics`. When a `package.json` sits next to the `.github` folder, its `keywords` set the topics instead, so `topics` can't be set here.",
+        items: {
+          description:
+            "A topic: at most 50 lower case letters, digits and dashes, starting with a letter or a digit.",
+          pattern: "^[a-z0-9][a-z0-9-]{0,49}$",
+          type: "string",
+        },
+        maxItems: 20,
+        type: "array",
+        uniqueItems: true,
       },
       variables: {
         additionalProperties: variableProperties.value,

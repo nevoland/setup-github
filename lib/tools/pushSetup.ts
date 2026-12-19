@@ -11,6 +11,7 @@ import { syncDescription } from "./syncDescription.ts";
 import { syncRepositorySettings } from "./syncRepositorySettings.ts";
 import { syncRuleset } from "./syncRuleset.ts";
 import { syncTopicList } from "./syncTopicList.ts";
+import { topicFromKeyword } from "./topicFromKeyword.ts";
 
 /**
  * Makes the GitHub repository match the files: rulesets, then repository settings, then the description and topics, which the description and keywords of `package.json` stand for, then deletes the rulesets of the repository that have no file, then its classic branch protection rules, which ruleset files can't describe. It first finds the GitHub App that each bypass actor names by its slug, so that a missing one stops the run before any change. Each step skips what already matches, and a dry run reports each change instead of making it.
@@ -57,6 +58,7 @@ export async function pushSetup({
       reporter,
       settings: setup.repositorySettings,
       target,
+      topicsFromPackage: setup.packageFile !== undefined,
     });
   }
   if (setup.packageFile !== undefined) {
@@ -75,10 +77,10 @@ export async function pushSetup({
       currentList: about.topicList,
       dryRun,
       github,
-      keywordList: manifest.keywords ?? [],
       path,
       reporter,
       target,
+      topicList: (manifest.keywords ?? []).map(topicFromKeyword),
     });
   }
   const nameList = setup.rulesetList.map(({ ruleset }) => ruleset.name);

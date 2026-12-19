@@ -80,6 +80,45 @@ test("rejects a description that isn't a string", async () => {
   );
 });
 
+test("reads the description and topics from repository-settings.json without a package.json", async () => {
+  const settings = {
+    repository: { allow_auto_merge: true, description: "Tool" },
+    topics: ["cli", "github"],
+  };
+  const directory = await createTempDirectory({
+    "repository-settings.json": settings,
+  });
+  expect((await readSetup(directory)).repositorySettings).toEqual(settings);
+});
+
+test("rejects the description and topics in repository-settings.json along with a package.json, which sets them", async () => {
+  const cases: [Record<string, unknown>, string][] = [
+    [
+      { repository: { description: "Tool" } },
+      'sets "description" in "repository", which {root}/package.json sets instead, in "description".',
+    ],
+    [
+      { topics: ["cli"] },
+      'sets "topics", which {root}/package.json sets instead, in "keywords".',
+    ],
+    [
+      { repository: { topics: ["cli"] } },
+      'sets "topics" in "repository", which {root}/package.json sets instead, in "keywords".',
+    ],
+  ];
+  await Promise.all(
+    cases.map(async ([settings, message]) => {
+      const root = await createTempDirectory({
+        ".github/repository-settings.json": settings,
+        "package.json": { name: "package" },
+      });
+      await expect(readSetup(`${root}/.github`)).rejects.toThrow(
+        `${root}/.github/repository-settings.json ${message.replace("{root}", root)}`,
+      );
+    }),
+  );
+});
+
 test("rejects keywords that GitHub can't take as topics", async () => {
   const cases: [unknown, string][] = [
     ["github", "must list its keywords as strings"],
@@ -193,20 +232,41 @@ test("rejects invalid files with their path", async () => {
       'must set "vulnerability_alerts" to a JSON boolean',
     ],
     [
+      { "repository-settings.json": { pages: null } },
+      'must set "pages" to a JSON object',
+    ],
+    [
       { "repository-settings.json": { variables: ["PACKAGE_REGISTRY"] } },
       'must set "variables" to a JSON object',
     ],
     [
-      { "repository-settings.json": { repository: { description: "Tool" } } },
-      'sets "description" in "repository", which package.json sets instead: set "description" in package.json.',
-    ],
-    [
       { "repository-settings.json": { repository: { keywords: ["cli"] } } },
-      'sets "keywords" in "repository", which package.json sets instead: set "keywords" in package.json.',
+      'sets "keywords" in "repository": list the topics in "topics" instead.',
     ],
     [
       { "repository-settings.json": { repository: { topics: ["cli"] } } },
-      'sets "topics" in "repository", which package.json sets instead: set "keywords" in package.json.',
+      'sets "topics" in "repository": list the topics in "topics" instead.',
+    ],
+    [
+      { "repository-settings.json": { topics: "cli" } },
+      'must set "topics" to a JSON array',
+    ],
+    [
+      { "repository-settings.json": { topics: ["cli", "Github"] } },
+      `lists "Github" in "topics", which GitHub can't take as a topic`,
+    ],
+    [{ "repository-settings.json": { topics: [1] } }, 'lists 1 in "topics"'],
+    [
+      { "repository-settings.json": { topics: ["cli", "cli"] } },
+      'lists the "cli" topic twice',
+    ],
+    [
+      {
+        "repository-settings.json": {
+          topics: Array.from({ length: 21 }, (_, index) => `topic-${index}`),
+        },
+      },
+      "lists 21 topics, while a GitHub repository takes at most 20.",
     ],
     [
       {

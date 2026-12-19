@@ -6,10 +6,10 @@ import { createGitHub } from "./createGitHub.ts";
 import { syncTopicList } from "./syncTopicList.ts";
 
 /**
- * Syncs the topics `currentList` of the repository with `keywordList`, where GitHub accepts every replacement.
+ * Syncs the topics `currentList` of the repository with `topicList`, where GitHub accepts every replacement.
  */
 async function sync(
-  keywordList: readonly string[],
+  topicList: readonly string[],
   currentList: readonly string[],
   dryRun = false,
 ) {
@@ -27,26 +27,26 @@ async function sync(
       serverUrl: "https://github.test",
       token: "token",
     }),
-    keywordList,
     path: "package.json",
     reporter,
     target: { fullName: "owner/name", isOrganization: false, owner: "owner" },
+    topicList,
   });
   return { lineList, requestList };
 }
 
-test("leaves the topics that the keywords stand for, whatever their order", async () => {
+test("leaves the same topics, whatever their order and duplicates", async () => {
   const { lineList, requestList } = await sync(
-    ["State machine", "cli", "state-machine"],
+    ["state-machine", "cli", "state-machine"],
     ["cli", "state-machine"],
   );
   expect(changeList(requestList)).toEqual([]);
   expect(lineList).toEqual([]);
 });
 
-test("replaces the topics with those that the keywords stand for, naming those it adds and removes", async () => {
+test("replaces the topics, naming those it adds and removes", async () => {
   const { lineList, requestList } = await sync(
-    ["github", "State machine", "cli", "state-machine"],
+    ["github", "state-machine", "cli", "state-machine"],
     ["cli", "old", "older", "oldest"],
   );
   expect(changeList(requestList)).toEqual(["PUT repos/owner/name/topics"]);
@@ -66,7 +66,7 @@ test("adds the topics of new keywords", async () => {
   ]);
 });
 
-test("removes every topic without keywords", async () => {
+test("removes every topic without topics to set", async () => {
   const { lineList, requestList } = await sync([], ["cli"]);
   expect(requestList.at(-1)?.body).toEqual({ names: [] });
   expect(lineList).toEqual([
@@ -74,7 +74,7 @@ test("removes every topic without keywords", async () => {
   ]);
 });
 
-test("shows the diff from GitHub's topics to those of the keywords in a dry run", async () => {
+test("shows the diff from GitHub's topics to those of the file in a dry run", async () => {
   const { lineList, requestList } = await sync(
     ["github", "cli"],
     ["old", "cli"],

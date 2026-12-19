@@ -70,6 +70,10 @@ export interface RepositorySettings {
   pages?: Record<string, unknown>;
   repository?: Record<string, unknown>;
   /**
+   * Topics of the repository, such as `["cli", "github"]`, unless `package.json` sets them in its keywords. In the file, a missing `topics` stands for no topics.
+   */
+  topics?: string[];
+  /**
    * Value of each variable of the repository for GitHub Actions, keyed by name, such as `{ "PACKAGE_REGISTRY": "https://registry.npmjs.org" }`. In the file, a missing `variables` stands for no variables.
    */
   variables?: Record<string, string>;
