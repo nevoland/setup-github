@@ -134,6 +134,157 @@ test("syncs rulesets and settings in order, then deletes the rulesets without a 
   ]);
 });
 
+test("sets the description and topics from the package.json next to the folder, after the settings and before the deletions", async () => {
+  const root = await createTempDirectory({
+    ".github/repository-settings.json": {
+      repository: { allow_auto_merge: true },
+    },
+    "package.json": {
+      description: "Package",
+      keywords: ["github", "State machine"],
+      name: "package",
+    },
+  });
+  const directory = `${root}/.github`;
+  const { fetch, requestList } = createFakeFetch({
+    "DELETE repos/owner/name/rulesets/9": { status: 204 },
+    "GET repos/owner/name": {
+      body: {
+        description: "Old",
+        full_name: "owner/name",
+        owner: { login: "owner", type: "User" },
+        permissions: { admin: true },
+        topics: ["github", "old"],
+      },
+    },
+    ...createVariableRouteMap(),
+    "GET repos/owner/name/branches": { body: [] },
+    "GET repos/owner/name/rulesets": {
+      body: [{ id: 9, name: "old", source_type: "Repository" }],
+    },
+    "GET repos/owner/name/rulesets/9": { body: { id: 9, name: "old" } },
+    "PATCH repos/owner/name": { body: {} },
+    "PUT repos/owner/name/topics": { body: { names: [] } },
+  });
+  const { lineList, reporter } = createRecordingReporter();
+  await syncRepository({
+    directory,
+    env: { GH_TOKEN: "token" },
+    fetch,
+    reporter,
+    repository: "owner/name",
+  });
+  expect(changeList(requestList)).toEqual([
+    "PATCH repos/owner/name",
+    "PATCH repos/owner/name",
+    "PUT repos/owner/name/topics",
+    "DELETE repos/owner/name/rulesets/9",
+  ]);
+  expect(
+    requestList.filter(({ method }) => method === "PATCH").at(-1)?.body,
+  ).toEqual({ description: "Package" });
+  expect(requestList.find(({ method }) => method === "PUT")?.body).toEqual({
+    names: ["github", "state-machine"],
+  });
+  expect(lineList).toEqual([
+    `info: Syncing owner/name with ${directory}`,
+    "change: Set allow_auto_merge to true",
+    `change: Set the description to "Package" from ${root}/package.json`,
+    `change: Updated the topics from ${root}/package.json, adding state-machine, removing old`,
+    `change: Deleted the old ruleset, which has no file in ${directory}/rulesets`,
+  ]);
+});
+
+test("sets the description and topics from repository-settings.json without a package.json", async () => {
+  const directory = await createTempDirectory({
+    "repository-settings.json": {
+      repository: { description: "Tool" },
+      topics: ["cli"],
+    },
+  });
+  const { fetch, requestList } = createFakeFetch({
+    "GET repos/owner/name": {
+      body: {
+        description: "Old",
+        full_name: "owner/name",
+        owner: { login: "owner", type: "User" },
+        permissions: { admin: true },
+        topics: ["old"],
+      },
+    },
+    ...createVariableRouteMap(),
+    "GET repos/owner/name/branches": { body: [] },
+    "GET repos/owner/name/rulesets": { body: [] },
+    "PATCH repos/owner/name": { body: {} },
+    "PUT repos/owner/name/topics": { body: { names: [] } },
+  });
+  const { lineList, reporter } = createRecordingReporter();
+  await syncRepository({
+    directory,
+    env: { GH_TOKEN: "token" },
+    fetch,
+    reporter,
+    repository: "owner/name",
+  });
+  expect(changeList(requestList)).toEqual([
+    "PATCH repos/owner/name",
+    "PUT repos/owner/name/topics",
+  ]);
+  expect(lineList).toEqual([
+    `info: Syncing owner/name with ${directory}`,
+    'change: Set description to "Tool"',
+    `change: Updated the topics from ${directory}/repository-settings.json, adding cli, removing old`,
+  ]);
+});
+
+test("shows in a dry run that the topics go away when package.json has no keywords", async () => {
+  const root = await createTempDirectory({
+    ".github/rulesets/main.json": { name: "main" },
+    "package.json": { name: "package" },
+  });
+  const directory = `${root}/.github`;
+  const { fetch, requestList } = createFakeFetch({
+    "GET repos/owner/name": {
+      body: {
+        full_name: "owner/name",
+        owner: { login: "owner", type: "User" },
+        permissions: { admin: true },
+        topics: ["cli"],
+      },
+    },
+    "GET repos/owner/name/branches": { body: [] },
+    "GET repos/owner/name/rulesets": {
+      body: [{ id: 1, name: "main", source_type: "Repository" }],
+    },
+    "GET repos/owner/name/rulesets/1": { body: { id: 1, name: "main" } },
+  });
+  const { lineList, reporter } = createRecordingReporter();
+  const changed = await syncRepository({
+    directory,
+    dryRun: true,
+    env: { GH_TOKEN: "token" },
+    fetch,
+    reporter,
+    repository: "owner/name",
+  });
+  expect(changed).toBe(true);
+  expect(changeList(requestList)).toEqual([]);
+  expect(lineList).toEqual([
+    `info: Comparing owner/name with ${directory} (dry run: nothing changes)`,
+    `change: Would update the topics of owner/name from ${root}/package.json`,
+    "--- GitHub",
+    `+++ ${root}/package.json`,
+    "@@ -1,5 +1,1 @@",
+    "-{",
+    '-  "keywords": [',
+    '-    "cli"',
+    "-  ]",
+    "-}",
+    "+{}",
+    "info: Nothing changed: run setup-github without --dry-run to make these changes",
+  ]);
+});
+
 test("stops before any change when a ruleset names a GitHub App that can't be found", async () => {
   const directory = await createTempDirectory(fileMap);
   const { fetch, requestList } = createFakeFetch({

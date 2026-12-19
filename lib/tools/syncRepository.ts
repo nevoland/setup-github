@@ -13,11 +13,11 @@ import { syncBotList } from "./syncBotList.ts";
 
 export interface SyncOptions extends ContextOptions {
   /**
-   * Makes the GitHub Apps of the owner match the bot files instead, as `syncBotList` does, and leaves the rulesets and settings as they are.
+   * Makes the GitHub Apps of the owner match the bot files instead, as `syncBotList` does, and leaves the rulesets, settings, description and topics as they are.
    */
   bots?: boolean;
   /**
-   * Folder of the JSON files, `.github` by default.
+   * Folder of the JSON files, `.github` by default, next to the `package.json` whose description and keywords stand for the description and topics of the repository.
    */
   directory?: string;
   /**
@@ -51,7 +51,7 @@ interface RepositoryData {
 }
 
 /**
- * Makes the GitHub repository match the JSON files of `.github`, as `pushSetup` does, or, with `pull`, makes the files match the repository, as `pullSetup` does, or, with `bots`, makes the GitHub Apps of the owner match the bot files, as `syncBotList` does. Each first checks that the account has admin access to the repository. Returns whether anything changed, or would change in a dry run.
+ * Makes the GitHub repository match the JSON files of `.github` and the description and keywords of `package.json`, as `pushSetup` does, or, with `pull`, makes the files match the repository, as `pullSetup` does, or, with `bots`, makes the GitHub Apps of the owner match the bot files, as `syncBotList` does. Each first checks that the account has admin access to the repository. Returns whether anything changed, or would change in a dry run.
  */
 export async function syncRepository({
   bots = false,

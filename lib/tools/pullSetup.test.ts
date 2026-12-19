@@ -323,7 +323,9 @@ test("writes the settings of the README's example when repository-settings.json 
         allow_rebase_merge: false,
         allow_squash_merge: true,
         delete_branch_on_merge: true,
+        description: "Tool",
         full_name: "owner/name",
+        topics: ["github", "cli"],
       },
     },
   );
@@ -334,6 +336,7 @@ test("writes the settings of the README's example when repository-settings.json 
   expect(Object.keys(settings)).toEqual([
     "$schema",
     "repository",
+    "topics",
     "workflow_permissions",
     "vulnerability_alerts",
     "automated_security_fixes",
@@ -350,7 +353,9 @@ test("writes the settings of the README's example when repository-settings.json 
       allow_rebase_merge: false,
       allow_squash_merge: true,
       delete_branch_on_merge: true,
+      description: "Tool",
     },
+    topics: ["github", "cli"],
     variables: { PACKAGE_REGISTRY: "https://registry.npmjs.org" },
     vulnerability_alerts: true,
     workflow_permissions: {
@@ -358,6 +363,7 @@ test("writes the settings of the README's example when repository-settings.json 
       default_workflow_permissions: "read",
     },
   });
+  expect(Object.keys(settings.repository as object)[0]).toBe("description");
 });
 
 test("writes every variable of the repository, those of the file first, apart from the credentials of bots that it doesn't list", async () => {
@@ -542,4 +548,173 @@ test("names the GitHub Apps of a new file by their identifier when the installat
   expect(await readJson(`${directory}/rulesets/release.json`)).toMatchObject({
     bypass_actors: [bypassActor],
   });
+});
+
+test("gives package.json the description of the repository, and makes its keywords stand for the topics, keeping those whose topic GitHub has", async () => {
+  const root = await createTempDirectory({
+    ".github/repository-settings.json": {
+      repository: { allow_auto_merge: true },
+    },
+    "package.json":
+      '{"name":"package","description":"Old","keywords":["State machine","cli","removed"],"license":"MIT"}',
+  });
+  const { lineList } = await pull(
+    `${root}/.github`,
+    { "GET repos/owner/name/rulesets": { body: [] } },
+    {
+      repository: {
+        allow_auto_merge: true,
+        description: "New",
+        topics: ["cli", "new", "state-machine"],
+      },
+    },
+  );
+  expect(lineList).toEqual([
+    `change: Updated ${root}/package.json from the description and topics of owner/name, changing description, keywords`,
+  ]);
+  expect(Object.entries(await readJson(`${root}/package.json`))).toEqual([
+    ["name", "package"],
+    ["description", "New"],
+    ["keywords", ["State machine", "cli", "new"]],
+    ["license", "MIT"],
+  ]);
+});
+
+test("adds a description and keywords to package.json in the order of npm's documentation, only when the repository has them", async () => {
+  const settings = { repository: { allow_auto_merge: true } };
+  const root = await createTempDirectory({
+    "described/.github/repository-settings.json": settings,
+    "described/package.json":
+      '{"name":"package","version":"1.0.0","license":"MIT"}',
+    "plain/.github/repository-settings.json": settings,
+    "plain/package.json": '{"name":"plain","license":"MIT"}',
+    "unnamed/.github/repository-settings.json": settings,
+    "unnamed/package.json": '{"license":"MIT"}',
+  });
+  const rulesetRouteMap = { "GET repos/owner/name/rulesets": { body: [] } };
+  await pull(`${root}/described/.github`, rulesetRouteMap, {
+    repository: {
+      allow_auto_merge: true,
+      description: "Package",
+      topics: ["cli"],
+    },
+  });
+  expect(
+    Object.entries(await readJson(`${root}/described/package.json`)),
+  ).toEqual([
+    ["name", "package"],
+    ["version", "1.0.0"],
+    ["description", "Package"],
+    ["keywords", ["cli"]],
+    ["license", "MIT"],
+  ]);
+  await pull(`${root}/unnamed/.github`, rulesetRouteMap, {
+    repository: { allow_auto_merge: true, topics: ["cli"] },
+  });
+  expect(
+    Object.entries(await readJson(`${root}/unnamed/package.json`)),
+  ).toEqual([
+    ["keywords", ["cli"]],
+    ["license", "MIT"],
+  ]);
+  const { lineList } = await pull(`${root}/plain/.github`, rulesetRouteMap, {
+    repository: { allow_auto_merge: true, description: null, topics: [] },
+  });
+  expect(lineList).toEqual([]);
+  expect(await readFile(`${root}/plain/package.json`, "utf8")).toBe(
+    '{"name":"plain","license":"MIT"}',
+  );
+});
+
+test("shows the diff from package.json to the description and topics of the repository in a dry run", async () => {
+  const root = await createTempDirectory({
+    ".github/repository-settings.json": {
+      repository: { allow_auto_merge: true },
+    },
+    "package.json": {
+      description: "Package",
+      keywords: ["cli", "removed"],
+      name: "package",
+    },
+  });
+  const { lineList } = await pull(
+    `${root}/.github`,
+    { "GET repos/owner/name/rulesets": { body: [] } },
+    { dryRun: true, repository: { allow_auto_merge: true } },
+  );
+  expect(lineList).toEqual([
+    `change: Would update ${root}/package.json from the description and topics of owner/name, changing description, keywords`,
+    `--- ${root}/package.json`,
+    "+++ GitHub",
+    "@@ -1,8 +1,5 @@",
+    " {",
+    '-  "description": "Package",',
+    '-  "keywords": [',
+    '-    "cli",',
+    '-    "removed"',
+    "-  ],",
+    '+  "description": "",',
+    '+  "keywords": [],',
+    '   "name": "package"',
+    " }",
+  ]);
+  expect(await readJson(`${root}/package.json`)).toEqual({
+    description: "Package",
+    keywords: ["cli", "removed"],
+    name: "package",
+  });
+});
+
+test("adds the topics of the repository to repository-settings.json without a package.json", async () => {
+  const directory = await createTempDirectory({
+    "repository-settings.json":
+      '{"repository":{"allow_auto_merge":true,"description":"Old"}}',
+  });
+  const { lineList } = await pull(
+    directory,
+    { "GET repos/owner/name/rulesets": { body: [] } },
+    {
+      repository: {
+        allow_auto_merge: true,
+        description: "Tool",
+        topics: ["cli"],
+      },
+    },
+  );
+  expect(lineList).toEqual([
+    `change: Updated ${directory}/repository-settings.json from the settings of owner/name, changing repository, topics`,
+  ]);
+  expect(await readJson(`${directory}/repository-settings.json`)).toEqual({
+    repository: { allow_auto_merge: true, description: "Tool" },
+    topics: ["cli"],
+  });
+});
+
+test("leaves the description and topics out of a new repository-settings.json when package.json sets them or the repository has none", async () => {
+  const root = await createTempDirectory({
+    "package.json": { description: "Tool", keywords: ["cli"], name: "tool" },
+    "plain/.github/.gitkeep": "",
+  });
+  const routeMap: Record<string, FakeRoute> = {
+    "GET repos/owner/name/actions/permissions/workflow": {
+      body: { default_workflow_permissions: "read" },
+    },
+    "GET repos/owner/name/rulesets": { body: [] },
+  };
+  await pull(`${root}/.github`, routeMap, {
+    repository: { description: "Tool", topics: ["cli"] },
+  });
+  await pull(`${root}/plain/.github`, routeMap, {
+    repository: { description: "", topics: [] },
+  });
+  const packagedSettings = await readJson(
+    `${root}/.github/repository-settings.json`,
+  );
+  const plainSettings = await readJson(
+    `${root}/plain/.github/repository-settings.json`,
+  );
+  expect(packagedSettings.topics).toBeUndefined();
+  expect(packagedSettings.repository).not.toHaveProperty("description");
+  expect(plainSettings.topics).toEqual([]);
+  expect(plainSettings.repository).not.toHaveProperty("description");
 });

@@ -1,4 +1,5 @@
 import type { GitHub, RepositorySettings, Target } from "../types.ts";
+import { aboutFromRepository } from "./aboutFromRepository.ts";
 import { fetchVariableMap } from "./fetchVariableMap.ts";
 import { storedCredentialList } from "./storedCredentialList.ts";
 
@@ -9,7 +10,7 @@ export interface RepositorySettingsFetch {
    */
   listedVariableList?: readonly string[];
   /**
-   * The repository as GitHub returns it, which holds the `repository` settings.
+   * The repository as GitHub returns it, which holds the `repository` settings and the topics.
    */
   repository: Record<string, unknown>;
   /**
@@ -43,6 +44,9 @@ const SECTION_READER_MAP: SectionReaderMap = {
   },
   repository({ repository }) {
     return Promise.resolve(repository);
+  },
+  topics({ repository }) {
+    return Promise.resolve(aboutFromRepository(repository).topicList);
   },
   async variables({ github, listedVariableList = [], target }) {
     const scope = `repos/${target.fullName}`;
@@ -83,7 +87,7 @@ const SECTION_READER_MAP: SectionReaderMap = {
 };
 
 /**
- * Returns GitHub's current settings of the repository for the sections of `sectionList`, in their order, in the structure of `.github/repository-settings.json`: `vulnerability_alerts` and `automated_security_fixes` as `true` or `false`, no `pages` when GitHub Pages is off, and in `variables` every variable of the repository, apart from the credentials of bots that `listedVariableList` doesn't name: each `<NAME>_CLIENT_ID` variable that goes with a `<NAME>_PRIVATE_KEY` secret, which `--bots` manages. Each section holds every field that GitHub returns, which comparing it with the file or `alignActual` narrows down to the keys that the file sets.
+ * Returns GitHub's current settings of the repository for the sections of `sectionList`, in their order, in the structure of `.github/repository-settings.json`: `vulnerability_alerts` and `automated_security_fixes` as `true` or `false`, no `pages` when GitHub Pages is off, in `topics` every topic of the repository, and in `variables` every variable of the repository, apart from the credentials of bots that `listedVariableList` doesn't name: each `<NAME>_CLIENT_ID` variable that goes with a `<NAME>_PRIVATE_KEY` secret, which `--bots` manages. Each section holds every field that GitHub returns, which comparing it with the file or `alignActual` narrows down to the keys that the file sets.
  */
 export async function fetchRepositorySettings({
   sectionList,

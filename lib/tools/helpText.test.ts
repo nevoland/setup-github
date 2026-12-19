@@ -19,6 +19,10 @@ test("describes the pull", () => {
   expect(helpText("1.0.0")).toContain("--pull");
 });
 
+test("describes the topic sync", () => {
+  expect(helpText("1.0.0")).toContain("package.json");
+});
+
 test("describes the bot sync", () => {
   expect(helpText("1.0.0")).toContain("--bots");
 });

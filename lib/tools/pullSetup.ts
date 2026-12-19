@@ -3,13 +3,16 @@ import { rm } from "node:fs/promises";
 import type {
   App,
   GitHubRuleset,
+  PackageFile,
   Reporter,
+  RepositoryAbout,
   RepositorySettings,
   Ruleset,
   RulesetFile,
   Session,
   Target,
 } from "../types.ts";
+import { aboutFromRepository } from "./aboutFromRepository.ts";
 import { alignActual } from "./alignActual.ts";
 import { alignSettings } from "./alignSettings.ts";
 import { diffLineList } from "./diffLineList.ts";
@@ -18,6 +21,7 @@ import { fetchRepositorySettings } from "./fetchRepositorySettings.ts";
 import { fetchRulesetList } from "./fetchRulesetList.ts";
 import { findAppMap } from "./findAppMap.ts";
 import { mapInSequence } from "./mapInSequence.ts";
+import { packageManifestFromAbout } from "./packageManifestFromAbout.ts";
 import { readVersion } from "./readVersion.ts";
 import { rulesetFromGitHub } from "./rulesetFromGitHub.ts";
 import { schemaUrl } from "./schemaUrl.ts";
@@ -42,21 +46,27 @@ interface FileChange {
   label: string;
   path: string;
   /**
-   * Name of the JSON Schema of the file, such as `ruleset`, for a new file.
+   * Name of the JSON Schema of the file, such as `ruleset`, for a new file, missing for `package.json`, which a pull never creates.
    */
-  schemaName: string;
+  schemaName?: string;
 }
 
 /**
- * Returns the keys of the settings that a pull writes when `repository-settings.json` is missing, those of the README's example, in the order of the file, each with `null` for GitHub's value, and every variable of the repository.
+ * Returns the keys of the settings that a pull writes when `repository-settings.json` is missing, those of the README's example, in the order of the file, each with `null` for GitHub's value, and every variable of the repository. Without a `package.json`, which sets them otherwise, they also hold the description of the repository, first in `repository`, when it has one, and every topic of the repository.
  */
 function defaultSettingsShape(
   actual: RepositorySettings,
+  hasPackage: boolean,
 ): Record<string, unknown> {
+  const description = actual.repository?.description;
   return Object.fromEntries([
     [
       "repository",
       {
+        // The schema takes no null description
+        ...(hasPackage || typeof description !== "string" || description === ""
+          ? {}
+          : { description: null }),
         allow_auto_merge: null,
         allow_merge_commit: null,
         allow_rebase_merge: null,
@@ -64,6 +74,7 @@ function defaultSettingsShape(
         delete_branch_on_merge: null,
       },
     ],
+    ...(hasPackage ? [] : [["topics", []]]),
     [
       "workflow_permissions",
       {
@@ -196,6 +207,22 @@ function rulesetChangeList(
 }
 
 /**
+ * Returns the change of `package.json` that gives it the description and topics of the repository, as `packageManifestFromAbout` does.
+ */
+function packageChange(
+  { manifest, path }: PackageFile,
+  about: RepositoryAbout,
+  target: Target,
+): FileChange {
+  return {
+    after: packageManifestFromAbout(manifest, about),
+    before: manifest,
+    label: `description and topics of ${target.fullName}`,
+    path,
+  };
+}
+
+/**
  * Lists the keys whose value differs between `before` and `after`, those of `after` first.
  */
 function changedKeyList(
@@ -252,7 +279,8 @@ async function applyFileChange(
   } else {
     await writeJsonFile({
       path,
-      schema: schemaUrl(version, schemaName),
+      schema:
+        schemaName === undefined ? undefined : schemaUrl(version, schemaName),
       value: after,
     });
   }
@@ -264,9 +292,10 @@ async function applyFileChange(
  *
  * - Writes each ruleset of the repository in the format of a ruleset file, to the file that describes it, in the order of its keys and array items, or else to a new file named after it. A bypass actor that is a GitHub App that the file names by `actor_slug` keeps that slug. In a new file, a GitHub App that another file names by `actor_slug`, or that the organization installed, is named by its slug.
  * - Deletes the ruleset files whose ruleset GitHub doesn't have.
- * - Refreshes the values of the settings that `repository-settings.json` sets, or writes the settings of the README's example when it's missing. Its `variables` take every variable of the repository, those that it lists first, apart from the credentials of bots that it doesn't list, and are added when it doesn't set them but the repository has variables.
+ * - Refreshes the values of the settings that `repository-settings.json` sets, or writes the settings of the README's example when it's missing. Its `variables` take every variable of the repository, those that it lists first, apart from the credentials of bots that it doesn't list, and are added when it doesn't set them but the repository has variables. Unless `package.json` exists, its `topics` take every topic of the repository in the same way, and a new file holds the description of the repository.
+ * - Gives `package.json`, when it exists, the description of the repository, and makes its keywords stand for the topics of the repository: it keeps those whose topic the repository has, as `topicFromKeyword` turns them into topics, and adds the other topics after them.
  *
- * It never writes bot files, and files that already match aren't rewritten. A dry run writes nothing, and reports each file that would change, with its diff. Since ruleset files can't describe classic branch protection rules, it warns about each one that the repository has, which `pushSetup` deletes.
+ * It never writes bot files, nor creates `package.json`, and files that already match aren't rewritten. A dry run writes nothing, and reports each file that would change, with its diff. Since ruleset files can't describe classic branch protection rules, it warns about each one that the repository has, which `pushSetup` deletes.
  */
 export async function pullSetup({
   dryRun,
@@ -308,21 +337,28 @@ export async function pullSetup({
       Object.entries(fileAppSlugMap(ruleset, appMap)),
     ),
   ]);
-  const shape = setup.repositorySettings ?? defaultSettingsShape({});
+  const hasPackage = setup.packageFile !== undefined;
+  const shape =
+    setup.repositorySettings ?? defaultSettingsShape({}, hasPackage);
   const actualSettings = await fetchRepositorySettings({
     github,
     listedVariableList: Object.keys(setup.repositorySettings?.variables ?? {}),
     repository,
-    // The file lists every variable of the repository, even without `variables`
+    // The file lists every variable of the repository, even without `variables`, and every topic, unless package.json sets them
     sectionList: [
-      ...new Set([...Object.keys(shape), "variables"]),
+      ...new Set([
+        ...Object.keys(shape),
+        "variables",
+        ...(hasPackage ? [] : ["topics"]),
+      ]),
     ] as (keyof RepositorySettings)[],
     target,
   });
   const settingsChange: FileChange = {
     after: alignSettings(
       actualSettings,
-      setup.repositorySettings ?? defaultSettingsShape(actualSettings),
+      setup.repositorySettings ??
+        defaultSettingsShape(actualSettings, hasPackage),
     ),
     before: setup.repositorySettings as Record<string, unknown> | undefined,
     label: `settings of ${target.fullName}`,
@@ -334,6 +370,15 @@ export async function pullSetup({
     [
       ...rulesetChangeList(setup, gitHubRulesetList, { appMap, newAppSlugMap }),
       settingsChange,
+      ...(setup.packageFile === undefined
+        ? []
+        : [
+            packageChange(
+              setup.packageFile,
+              aboutFromRepository(repository),
+              target,
+            ),
+          ]),
     ]
       .filter(
         ({ after, before }) => JSON.stringify(after) !== JSON.stringify(before),

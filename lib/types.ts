@@ -70,6 +70,10 @@ export interface RepositorySettings {
   pages?: Record<string, unknown>;
   repository?: Record<string, unknown>;
   /**
+   * Topics of the repository, such as `["cli", "github"]`, unless `package.json` sets them in its keywords. In the file, a missing `topics` stands for no topics.
+   */
+  topics?: string[];
+  /**
    * Value of each variable of the repository for GitHub Actions, keyed by name, such as `{ "PACKAGE_REGISTRY": "https://registry.npmjs.org" }`. In the file, a missing `variables` stands for no variables.
    */
   variables?: Record<string, string>;
@@ -78,11 +82,40 @@ export interface RepositorySettings {
 }
 
 /**
- * The files of the `.github` folder that a run reads: the bot files for `--bots`, or else the rulesets and the repository settings.
+ * The content of `package.json`, whose `description` and `keywords` stand for the description and topics of the repository.
+ */
+export interface PackageManifest {
+  [name: string]: unknown;
+  description?: string;
+  keywords?: string[];
+}
+
+export interface PackageFile {
+  manifest: PackageManifest;
+  path: string;
+}
+
+/**
+ * The description and topics of a repository, which GitHub shows in the About section of its page.
+ */
+export interface RepositoryAbout {
+  /**
+   * Empty when the repository has no description.
+   */
+  description: string;
+  topicList: string[];
+}
+
+/**
+ * The files of the `.github` folder that a run reads: the bot files for `--bots`, or else the rulesets and the repository settings, along with the `package.json` next to the folder.
  */
 export interface Setup {
   botList: BotFile[];
   directory: string;
+  /**
+   * The `package.json` of the folder that holds `directory`, whose description and keywords stand for the description and topics of the repository, missing when there is none, and for `--bots`.
+   */
+  packageFile?: PackageFile;
   repositorySettings?: RepositorySettings;
   rulesetList: RulesetFile[];
 }

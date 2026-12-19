@@ -5,6 +5,7 @@ import { diffLineList } from "./diffLineList.ts";
 import { fetchRepositorySettings } from "./fetchRepositorySettings.ts";
 import { mapInSequence } from "./mapInSequence.ts";
 import { matches } from "./matches.ts";
+import { syncTopicList } from "./syncTopicList.ts";
 
 export interface RepositorySettingsSync {
   /**
@@ -23,6 +24,10 @@ export interface RepositorySettingsSync {
   reporter: Reporter;
   settings: RepositorySettings;
   target: Target;
+  /**
+   * Leaves the topics out, since the keywords of `package.json` set them instead.
+   */
+  topicsFromPackage?: boolean;
 }
 
 interface SectionWrite {
@@ -45,6 +50,7 @@ interface SectionWrite {
  */
 const SECTION_LIST: (keyof RepositorySettings)[] = [
   "repository",
+  "topics",
   "workflow_permissions",
   "vulnerability_alerts",
   "automated_security_fixes",
@@ -53,13 +59,16 @@ const SECTION_LIST: (keyof RepositorySettings)[] = [
 ];
 
 /**
- * Tells whether GitHub's section `key` matches the file's: `variables` holds the same variables as the file, none when the file doesn't set it, and the other sections hold at least what the file sets.
+ * Tells whether GitHub's section `key` matches the file's: `variables` holds the same variables as the file, none when the file doesn't set it, `topics` the same topics, whatever their order, none when the file doesn't set it, and the other sections hold at least what the file sets.
  */
 function sectionMatches(
   key: keyof RepositorySettings,
   settings: RepositorySettings,
   actual: RepositorySettings,
 ): boolean {
+  if (key === "topics") {
+    return matches(settings.topics ?? [], actual.topics ?? []);
+  }
   if (key !== "variables") {
     return matches(settings[key], actual[key]);
   }
@@ -120,6 +129,16 @@ const SECTION_WRITER_MAP: Record<
       Object.fromEntries(changeList),
     );
     reporter.change(`Set ${describe(changeList)}`);
+  },
+  topics({ actual, github, path, reporter, settings, target }) {
+    return syncTopicList({
+      currentList: actual.topics ?? [],
+      github,
+      path,
+      reporter,
+      target,
+      topicList: settings.topics ?? [],
+    });
   },
   async variables({ actual, github, path, reporter, settings, target }) {
     const { variables: actualMap = {} } = actual;
@@ -185,7 +204,7 @@ const SECTION_WRITER_MAP: Record<
 };
 
 /**
- * Applies the repository settings that differ from the current ones, in this order: `repository`, `workflow_permissions`, `vulnerability_alerts`, `automated_security_fixes`, `pages` and `variables`. Settings that `settings` doesn't mention stay as they are, apart from the variables, and Dependabot security updates that are already on aren't turned on again, which would wake a paused Dependabot. The variables of the repository match `variables` exactly, or none when `settings` doesn't set it: each one it lists is created or updated, and each other one is deleted, apart from the credentials of bots that it doesn't list, which `--bots` manages. A dry run applies none, and reports the diff between GitHub's settings and the file instead, when they differ.
+ * Applies the repository settings that differ from the current ones, in this order: `repository`, `topics`, `workflow_permissions`, `vulnerability_alerts`, `automated_security_fixes`, `pages` and `variables`. Settings that `settings` doesn't mention stay as they are, apart from the variables and topics, and Dependabot security updates that are already on aren't turned on again, which would wake a paused Dependabot. The variables of the repository match `variables` exactly, or none when `settings` doesn't set it: each one it lists is created or updated, and each other one is deleted, apart from the credentials of bots that it doesn't list, which `--bots` manages. The topics of the repository match `topics` exactly, whatever their order, or none when `settings` doesn't set it, unless `topicsFromPackage` leaves them to `package.json`. A dry run applies none, and reports the diff between GitHub's settings and the file instead, when they differ.
  */
 export async function syncRepositorySettings({
   current,
@@ -195,10 +214,14 @@ export async function syncRepositorySettings({
   reporter,
   settings,
   target,
+  topicsFromPackage = false,
 }: RepositorySettingsSync): Promise<void> {
-  // The file lists every variable of the repository, even without `variables`
+  // The file lists every variable and topic of the repository, even without `variables` or `topics`
   const sectionList = SECTION_LIST.filter(
-    (key) => key === "variables" || settings[key] !== undefined,
+    (key) =>
+      key === "variables" ||
+      (key === "topics" && !topicsFromPackage) ||
+      settings[key] !== undefined,
   );
   const actual = await fetchRepositorySettings({
     github,

@@ -1,4 +1,5 @@
 import type { Session } from "../types.ts";
+import { aboutFromRepository } from "./aboutFromRepository.ts";
 import { deleteBranchProtection } from "./deleteBranchProtection.ts";
 import { deleteRuleset } from "./deleteRuleset.ts";
 import { fetchBranchProtectionList } from "./fetchBranchProtectionList.ts";
@@ -6,11 +7,12 @@ import { fetchRulesetList } from "./fetchRulesetList.ts";
 import { findAppMap } from "./findAppMap.ts";
 import { mapInSequence } from "./mapInSequence.ts";
 import { resolveBypassActors } from "./resolveBypassActors.ts";
+import { syncAbout } from "./syncAbout.ts";
 import { syncRepositorySettings } from "./syncRepositorySettings.ts";
 import { syncRuleset } from "./syncRuleset.ts";
 
 /**
- * Makes the GitHub repository match the files: rulesets, then repository settings, then deletes the rulesets of the repository that have no file, then its classic branch protection rules, which ruleset files can't describe. It first finds the GitHub App that each bypass actor names by its slug, so that a missing one stops the run before any change. Each step skips what already matches, and a dry run reports each change instead of making it.
+ * Makes the GitHub repository match the files: rulesets, then repository settings, then the description and topics, which the description and keywords of `package.json` stand for, then deletes the rulesets of the repository that have no file, then its classic branch protection rules, which ruleset files can't describe. It first finds the GitHub App that each bypass actor names by its slug, so that a missing one stops the run before any change. Each step skips what already matches, and a dry run reports each change instead of making it.
  */
 export async function pushSetup({
   dryRun,
@@ -53,6 +55,17 @@ export async function pushSetup({
       path: `${directory}/repository-settings.json`,
       reporter,
       settings: setup.repositorySettings,
+      target,
+      topicsFromPackage: setup.packageFile !== undefined,
+    });
+  }
+  if (setup.packageFile !== undefined) {
+    await syncAbout({
+      current: aboutFromRepository(repository),
+      dryRun,
+      github,
+      packageFile: setup.packageFile,
+      reporter,
       target,
     });
   }

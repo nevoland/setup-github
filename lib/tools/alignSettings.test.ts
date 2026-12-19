@@ -49,3 +49,16 @@ test("leaves out the variables only when GitHub has none and the file doesn't se
     variables: {},
   });
 });
+
+test("lists every topic of GitHub, those of the file first, after the other settings when the file doesn't set them", () => {
+  const topicActual = {
+    topics: ["github", "cli", "old"],
+    vulnerability_alerts: true,
+  };
+  expect(alignSettings(topicActual, { topics: ["cli", "github"] })).toEqual({
+    topics: ["cli", "github", "old"],
+  });
+  const settings = alignSettings(topicActual, { vulnerability_alerts: false });
+  expect(Object.keys(settings)).toEqual(["vulnerability_alerts", "topics"]);
+  expect(alignSettings({ topics: [] }, {})).toEqual({});
+});

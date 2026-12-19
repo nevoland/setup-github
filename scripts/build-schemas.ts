@@ -157,11 +157,12 @@ function rulesetSchema(description: Description): Schema {
 function repositorySettingsSchema(description: Description): Schema {
   const variable = requestBody(description, "actions/create-repo-variable");
   const variableProperties = variable.properties as Record<string, Schema>;
+  const repository = requestBody(description, "repos/update");
   return {
     $schema: DRAFT,
     additionalProperties: false,
     description:
-      "Settings of the repository, synced by setup-github: each key holds the request body of a GitHub endpoint, and settings that the file doesn't mention stay as they are, apart from the variables of the repository, which match `variables` even when the file leaves it out.",
+      "Settings of the repository, synced by setup-github: each key holds the request body of a GitHub endpoint, and settings that the file doesn't mention stay as they are, apart from the variables and topics of the repository, which match `variables` and `topics` even when the file leaves them out.",
     properties: {
       $schema: SCHEMA_PROPERTY,
       automated_security_fixes: {
@@ -178,9 +179,28 @@ function repositorySettingsSchema(description: Description): Schema {
           "Turns GitHub Pages on, or updates its settings: the request body of `POST /repos/{owner}/{repo}/pages` or `PUT /repos/{owner}/{repo}/pages`.",
       },
       repository: {
-        ...requestBody(description, "repos/update"),
+        ...repository,
         description:
-          "Settings of the repository: the request body of `PATCH /repos/{owner}/{repo}`.",
+          "Settings of the repository: the request body of `PATCH /repos/{owner}/{repo}`. When a `package.json` sits next to the `.github` folder, its `description` sets the description of the repository instead, so `description` can't be set here. The topics go in `topics`.",
+        properties: {
+          ...(repository.properties as Record<string, Schema>),
+          // Refused, rather than left out, since the request body takes other keys
+          keywords: false,
+          topics: false,
+        },
+      },
+      topics: {
+        description:
+          "Topics of the repository, which match them exactly, whatever their order, and none when the file leaves out `topics`, set with `PUT /repos/{owner}/{repo}/topics`. When a `package.json` sits next to the `.github` folder, its `keywords` set the topics instead, so `topics` can't be set here.",
+        items: {
+          description:
+            "A topic: at most 50 lower case letters, digits and dashes, starting with a letter or a digit.",
+          pattern: "^[a-z0-9][a-z0-9-]{0,49}$",
+          type: "string",
+        },
+        maxItems: 20,
+        type: "array",
+        uniqueItems: true,
       },
       variables: {
         additionalProperties: variableProperties.value,
