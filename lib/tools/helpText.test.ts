@@ -26,3 +26,7 @@ test("describes the bot sync", () => {
 test("describes the version option", () => {
   expect(helpText("1.0.0")).toContain("--version");
 });
+
+test("describes the sgh alias", () => {
+  expect(helpText("1.0.0")).toContain("sgh");
+});

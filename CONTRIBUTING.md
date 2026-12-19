@@ -16,7 +16,7 @@ The `tools/` folder has a module with the same name next to it, `lib/tools.ts`, 
 
 - `lib/`: the code of the package
   - `main.ts`: the entry point of the package, which exports everything from `types.ts` and `tools.ts`
-  - `cli.ts`: the `setup-github` command, which parses its options and runs `syncRepository`
+  - `cli.ts`: the `setup-github` command, also installed as `sgh`, which parses its options and runs `syncRepository`
   - `tools/`: functions, one per file, with their tests next to them
   - `types.ts`: the types, all in one file
 - `schemas/`: the JSON Schemas of the files, published with the package

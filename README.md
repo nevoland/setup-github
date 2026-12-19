@@ -48,6 +48,8 @@ npm run setup:github -- --bots
 
 It also runs without an install, with `npx setup-github`, `bunx --bun setup-github` or `deno run -A npm:setup-github`. `setup-github --help` prints a summary of its usage, and `setup-github --version` its version.
 
+Once installed, it also runs as `sgh`: `npx sgh --dry-run` in the project, or `sgh --dry-run` anywhere after `npm install --global setup-github`. Without an install, `npx sgh` runs another package, named `sgh`, so keep to `npx setup-github` there.
+
 ### Access
 
 It needs a token of an admin of the repository, with the `repo` and `workflow` scopes, plus `admin:org` for `--bots` in an organization, to manage the variables and secrets of the organization. It takes the first one set among:

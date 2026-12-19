@@ -12,7 +12,8 @@
   ],
   "type": "module",
   "bin": {
-    "setup-github": "dist/cli.js"
+    "setup-github": "dist/cli.js",
+    "sgh": "dist/cli.js"
   },
   "main": "./dist/main.js",
   "exports": {

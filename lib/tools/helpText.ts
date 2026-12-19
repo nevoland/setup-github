@@ -77,6 +77,8 @@ Run with:
   npx setup-github
   bunx --bun setup-github
   deno run -A npm:setup-github
+  npx sgh                       Once installed in the project
+  sgh                           Once installed globally
 
 JSON schemas, for the "$schema" key of each file:
   ${schemaUrl(version, "ruleset")}
