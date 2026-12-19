@@ -5,7 +5,9 @@ import { schemaUrl } from "./schemaUrl.ts";
  */
 export function helpText(version: string): string {
   return `setup-github ${version}
-Syncs the rulesets and settings of a GitHub repository, or the bots of its owner, with the JSON files of its .github folder.
+Syncs the rulesets, settings, description and topics of a GitHub repository,
+or the bots of its owner, with the JSON files of its .github folder and its
+package.json.
 
 Usage:
   setup-github [--repository <owner>/<name>] [--dry-run]
@@ -23,14 +25,19 @@ Each run makes GitHub match the files, in this order:
                                        variables that "variables" doesn't
                                        list are deleted, even without it,
                                        apart from bot credentials
-  3. Rulesets of the repository that have no file are deleted.
-  4. Classic branch protection rules are deleted, since ruleset files
+  3. package.json                      Description and topics: set from
+                                       "description" and "keywords", in
+                                       lower case with dashes for spaces,
+                                       when they differ; none without them,
+                                       unchanged without the file
+  4. Rulesets of the repository that have no file are deleted.
+  5. Classic branch protection rules are deleted, since ruleset files
      can't describe them.
 
 With --bots, the GitHub Apps of the owner match .github/bots/<name>.json
-instead, and rulesets and settings stay as they are. Each bot gets the
-<NAME>_CLIENT_ID variable and <NAME>_PRIVATE_KEY secret, for Actions and
-Dependabot, in the organization, or else in the repository:
+instead, and rulesets, settings, description and topics stay as they are.
+Each bot gets the <NAME>_CLIENT_ID variable and <NAME>_PRIVATE_KEY secret, for
+Actions and Dependabot, in the organization, or else in the repository:
   Missing bots                         Created from their manifest, in the
                                        browser
   Bots that differ from their file     Deleted in the browser, then created
@@ -47,6 +54,9 @@ With --pull, the files match GitHub instead, and GitHub stays as it is:
                                        of the README's example when missing,
                                        with every variable of the repository
                                        but bot credentials in "variables"
+  package.json                         "description" and "keywords" set from
+                                       GitHub, keeping the keywords that
+                                       stand for a topic
 Classic branch protection rules, which a run without --pull deletes, get a
 warning.
 

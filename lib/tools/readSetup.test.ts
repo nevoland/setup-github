@@ -41,6 +41,79 @@ test("reads rulesets and settings without their $schema key, and no bots", async
   });
 });
 
+test("reads the package.json next to the folder, whose description and keywords stand for those of the repository", async () => {
+  const root = await createTempDirectory({
+    ".github/bots/bot.json": { name: "bot" },
+    ".github/rulesets/main.json": { name: "main" },
+    "package.json": {
+      description: "Package",
+      keywords: ["github", "State machine", "globalThis"],
+      name: "package",
+    },
+  });
+  expect(await readSetup(`${root}/.github`)).toMatchObject({
+    packageFile: {
+      manifest: {
+        description: "Package",
+        keywords: ["github", "State machine", "globalThis"],
+        name: "package",
+      },
+      path: `${root}/package.json`,
+    },
+  });
+  expect(
+    (await readSetup(`${root}/.github`, { bots: true })).packageFile,
+  ).toBeUndefined();
+});
+
+test("reads the package.json in the current folder for the .github folder", async () => {
+  const { packageFile } = await readSetup();
+  expect(packageFile?.path).toBe("package.json");
+});
+
+test("rejects a description that isn't a string", async () => {
+  const root = await createTempDirectory({
+    "package.json": { description: ["Package"] },
+  });
+  await expect(readSetup(`${root}/.github`)).rejects.toThrow(
+    `${root}/package.json must set its description to a string.`,
+  );
+});
+
+test("rejects keywords that GitHub can't take as topics", async () => {
+  const cases: [unknown, string][] = [
+    ["github", "must list its keywords as strings"],
+    [["github", 1], "must list its keywords as strings"],
+    [
+      ["github", "node.js"],
+      `lists the "node.js" keyword, which GitHub can't take as a topic, even in lower case with dashes for spaces`,
+    ],
+    [["-dash"], 'lists the "-dash" keyword'],
+    [["a".repeat(51)], `lists the "${"a".repeat(51)}" keyword`],
+    [
+      Array.from({ length: 21 }, (_, index) => `topic-${index}`),
+      "lists 21 keywords, while a GitHub repository takes at most 20 topics",
+    ],
+  ];
+  await Promise.all(
+    cases.map(async ([keywords, message]) => {
+      const root = await createTempDirectory({ "package.json": { keywords } });
+      await expect(readSetup(`${root}/.github`)).rejects.toThrow(message);
+    }),
+  );
+  const root = await createTempDirectory({
+    "package.json": {
+      keywords: [
+        ...Array.from({ length: 20 }, (_, index) => `topic-${index}`),
+        "Topic 0",
+      ],
+    },
+  });
+  expect(
+    (await readSetup(`${root}/.github`)).packageFile?.manifest.keywords,
+  ).toHaveLength(21);
+});
+
 test("reads only the bots for --bots", async () => {
   const directory = await createTempDirectory({
     "bots/bot.json": { $schema: "bot.json", name: "{owner}-bot" },
@@ -122,6 +195,18 @@ test("rejects invalid files with their path", async () => {
     [
       { "repository-settings.json": { variables: ["PACKAGE_REGISTRY"] } },
       'must set "variables" to a JSON object',
+    ],
+    [
+      { "repository-settings.json": { repository: { description: "Tool" } } },
+      'sets "description" in "repository", which package.json sets instead: set "description" in package.json.',
+    ],
+    [
+      { "repository-settings.json": { repository: { keywords: ["cli"] } } },
+      'sets "keywords" in "repository", which package.json sets instead: set "keywords" in package.json.',
+    ],
+    [
+      { "repository-settings.json": { repository: { topics: ["cli"] } } },
+      'sets "topics" in "repository", which package.json sets instead: set "keywords" in package.json.',
     ],
     [
       {

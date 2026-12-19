@@ -3,13 +3,17 @@ import { rm } from "node:fs/promises";
 import type {
   App,
   GitHubRuleset,
+  PackageFile,
+  PackageManifest,
   Reporter,
+  RepositoryAbout,
   RepositorySettings,
   Ruleset,
   RulesetFile,
   Session,
   Target,
 } from "../types.ts";
+import { aboutFromRepository } from "./aboutFromRepository.ts";
 import { alignActual } from "./alignActual.ts";
 import { alignSettings } from "./alignSettings.ts";
 import { diffLineList } from "./diffLineList.ts";
@@ -22,6 +26,7 @@ import { readVersion } from "./readVersion.ts";
 import { rulesetFromGitHub } from "./rulesetFromGitHub.ts";
 import { schemaUrl } from "./schemaUrl.ts";
 import { slugify } from "./slugify.ts";
+import { topicFromKeyword } from "./topicFromKeyword.ts";
 import { writeJsonFile } from "./writeJsonFile.ts";
 
 /**
@@ -42,9 +47,9 @@ interface FileChange {
   label: string;
   path: string;
   /**
-   * Name of the JSON Schema of the file, such as `ruleset`, for a new file.
+   * Name of the JSON Schema of the file, such as `ruleset`, for a new file, missing for `package.json`, which a pull never creates.
    */
-  schemaName: string;
+  schemaName?: string;
 }
 
 /**
@@ -196,6 +201,66 @@ function rulesetChangeList(
 }
 
 /**
+ * Keys of `package.json` that a pull may add, after the keys that precede them, in the order of npm's documentation.
+ */
+const PACKAGE_KEY_LIST = ["name", "version", "description", "keywords"];
+
+/**
+ * Returns `manifest` with `value` in `key`, in its place when `manifest` has it, or else after the closest key that precedes it in `PACKAGE_KEY_LIST`, or else first.
+ */
+function withPackageField(
+  manifest: PackageManifest,
+  key: string,
+  value: unknown,
+): PackageManifest {
+  if (Object.hasOwn(manifest, key)) {
+    return { ...manifest, [key]: value };
+  }
+  const previousKey = PACKAGE_KEY_LIST.slice(
+    0,
+    PACKAGE_KEY_LIST.indexOf(key),
+  ).findLast((name) => Object.hasOwn(manifest, name));
+  return previousKey === undefined
+    ? { [key]: value, ...manifest }
+    : Object.fromEntries(
+        Object.entries(manifest).flatMap((entry) =>
+          entry[0] === previousKey ? [entry, [key, value]] : [entry],
+        ),
+      );
+}
+
+/**
+ * Returns the change of `package.json` that gives it the description of the repository, and makes its keywords stand for the topics of the repository: its keywords whose topic GitHub has, in their order, as `topicFromKeyword` turns them into topics, then the other topics. It keeps `description` and `keywords` even when the repository has no description or topics, and only adds them when it has some.
+ */
+function packageChange(
+  { manifest, path }: PackageFile,
+  { description, topicList }: RepositoryAbout,
+  target: Target,
+): FileChange {
+  const keptList = (manifest.keywords ?? []).filter((keyword) =>
+    topicList.includes(topicFromKeyword(keyword)),
+  );
+  const keptTopicList = keptList.map(topicFromKeyword);
+  const keywordList = [
+    ...keptList,
+    ...topicList.filter((topic) => !keptTopicList.includes(topic)),
+  ];
+  const describedManifest =
+    manifest.description === undefined && description === ""
+      ? manifest
+      : withPackageField(manifest, "description", description);
+  return {
+    after:
+      manifest.keywords === undefined && keywordList.length === 0
+        ? describedManifest
+        : withPackageField(describedManifest, "keywords", keywordList),
+    before: manifest,
+    label: `description and topics of ${target.fullName}`,
+    path,
+  };
+}
+
+/**
  * Lists the keys whose value differs between `before` and `after`, those of `after` first.
  */
 function changedKeyList(
@@ -252,7 +317,8 @@ async function applyFileChange(
   } else {
     await writeJsonFile({
       path,
-      schema: schemaUrl(version, schemaName),
+      schema:
+        schemaName === undefined ? undefined : schemaUrl(version, schemaName),
       value: after,
     });
   }
@@ -265,8 +331,9 @@ async function applyFileChange(
  * - Writes each ruleset of the repository in the format of a ruleset file, to the file that describes it, in the order of its keys and array items, or else to a new file named after it. A bypass actor that is a GitHub App that the file names by `actor_slug` keeps that slug. In a new file, a GitHub App that another file names by `actor_slug`, or that the organization installed, is named by its slug.
  * - Deletes the ruleset files whose ruleset GitHub doesn't have.
  * - Refreshes the values of the settings that `repository-settings.json` sets, or writes the settings of the README's example when it's missing. Its `variables` take every variable of the repository, those that it lists first, apart from the credentials of bots that it doesn't list, and are added when it doesn't set them but the repository has variables.
+ * - Gives `package.json`, when it exists, the description of the repository, and makes its keywords stand for the topics of the repository: it keeps those whose topic the repository has, as `topicFromKeyword` turns them into topics, and adds the other topics after them.
  *
- * It never writes bot files, and files that already match aren't rewritten. A dry run writes nothing, and reports each file that would change, with its diff. Since ruleset files can't describe classic branch protection rules, it warns about each one that the repository has, which `pushSetup` deletes.
+ * It never writes bot files, nor creates `package.json`, and files that already match aren't rewritten. A dry run writes nothing, and reports each file that would change, with its diff. Since ruleset files can't describe classic branch protection rules, it warns about each one that the repository has, which `pushSetup` deletes.
  */
 export async function pullSetup({
   dryRun,
@@ -334,6 +401,15 @@ export async function pullSetup({
     [
       ...rulesetChangeList(setup, gitHubRulesetList, { appMap, newAppSlugMap }),
       settingsChange,
+      ...(setup.packageFile === undefined
+        ? []
+        : [
+            packageChange(
+              setup.packageFile,
+              aboutFromRepository(repository),
+              target,
+            ),
+          ]),
     ]
       .filter(
         ({ after, before }) => JSON.stringify(after) !== JSON.stringify(before),

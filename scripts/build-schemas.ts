@@ -25,6 +25,15 @@ const OPENAPI_KEYWORD_LIST = [
   "xml",
 ];
 
+/**
+ * Keys of the `repository` settings that `package.json` sets instead, with the key of `package.json` that sets each, as `readSetup` refuses them.
+ */
+const PACKAGE_SETTING_KEY_MAP: Record<string, string> = {
+  description: "description",
+  keywords: "keywords",
+  topics: "keywords",
+};
+
 const SCHEMA_PROPERTY: Schema = {
   description:
     "Address of this file's JSON Schema, for editors: setup-github removes it before sending the file to GitHub.",
@@ -157,6 +166,8 @@ function rulesetSchema(description: Description): Schema {
 function repositorySettingsSchema(description: Description): Schema {
   const variable = requestBody(description, "actions/create-repo-variable");
   const variableProperties = variable.properties as Record<string, Schema>;
+  const repository = requestBody(description, "repos/update");
+  const repositoryProperties = repository.properties as Record<string, Schema>;
   return {
     $schema: DRAFT,
     additionalProperties: false,
@@ -178,9 +189,20 @@ function repositorySettingsSchema(description: Description): Schema {
           "Turns GitHub Pages on, or updates its settings: the request body of `POST /repos/{owner}/{repo}/pages` or `PUT /repos/{owner}/{repo}/pages`.",
       },
       repository: {
-        ...requestBody(description, "repos/update"),
+        ...repository,
         description:
-          "Settings of the repository: the request body of `PATCH /repos/{owner}/{repo}`.",
+          "Settings of the repository: the request body of `PATCH /repos/{owner}/{repo}`, without `description`, which the `description` of `package.json` sets, nor `keywords` or `topics`, which its `keywords` set.",
+        properties: {
+          ...Object.fromEntries(
+            Object.entries(repositoryProperties).filter(
+              ([name]) => !Object.hasOwn(PACKAGE_SETTING_KEY_MAP, name),
+            ),
+          ),
+          // Refused, rather than left out, since the request body takes other keys
+          ...Object.fromEntries(
+            Object.keys(PACKAGE_SETTING_KEY_MAP).map((name) => [name, false]),
+          ),
+        },
       },
       variables: {
         additionalProperties: variableProperties.value,

@@ -1,13 +1,17 @@
 import { readFile, readdir } from "node:fs/promises";
+import { dirname, join } from "node:path";
 
 import type {
   BotFile,
   BotManifest,
+  PackageFile,
+  PackageManifest,
   RepositorySettings,
   Ruleset,
   RulesetFile,
   Setup,
 } from "../types.ts";
+import { topicFromKeyword } from "./topicFromKeyword.ts";
 import { withoutSchema } from "./withoutSchema.ts";
 
 const SETTING_TYPE_MAP: Record<keyof RepositorySettings, "boolean" | "object"> =
@@ -24,6 +28,25 @@ const SETTING_TYPE_MAP: Record<keyof RepositorySettings, "boolean" | "object"> =
  * Names that GitHub accepts for a variable, in upper case, as GitHub stores them.
  */
 const VARIABLE_NAME_PATTERN = /^(?!GITHUB_)[A-Z_][A-Z0-9_]*$/;
+
+/**
+ * Keys of the `repository` settings that `package.json` sets instead, with the key of `package.json` that sets each.
+ */
+const PACKAGE_SETTING_KEY_MAP: Record<string, string> = {
+  description: "description",
+  keywords: "keywords",
+  topics: "keywords",
+};
+
+/**
+ * Topics that GitHub accepts: at most 50 lower case letters, digits and dashes, starting with a letter or a digit.
+ */
+const TOPIC_PATTERN = /^[a-z0-9][a-z0-9-]{0,49}$/;
+
+/**
+ * Number of topics that a GitHub repository takes at most.
+ */
+const TOPIC_COUNT_LIMIT = 20;
 
 interface JsonFile {
   name: string;
@@ -119,6 +142,17 @@ function checkVariables(path: string, variables: object): void {
   });
 }
 
+function checkRepository(path: string, repository: object): void {
+  const key = Object.keys(repository).find((name) =>
+    Object.hasOwn(PACKAGE_SETTING_KEY_MAP, name),
+  );
+  if (key !== undefined) {
+    throw new Error(
+      `${path} sets "${key}" in "repository", which package.json sets instead: set "${PACKAGE_SETTING_KEY_MAP[key]}" in package.json.`,
+    );
+  }
+}
+
 function toRepositorySettings({ path, value }: JsonFile): RepositorySettings {
   Object.entries(value).forEach(([key, setting]) => {
     const type = SETTING_TYPE_MAP[key as keyof RepositorySettings];
@@ -135,8 +169,40 @@ function toRepositorySettings({ path, value }: JsonFile): RepositorySettings {
     if (key === "variables") {
       checkVariables(path, setting as object);
     }
+    if (key === "repository") {
+      checkRepository(path, setting as object);
+    }
   });
   return value as RepositorySettings;
+}
+
+function toPackageFile({ path, value }: JsonFile): PackageFile {
+  const { description = "", keywords = [] } = value;
+  if (typeof description !== "string") {
+    throw new Error(`${path} must set its description to a string.`);
+  }
+  if (
+    !Array.isArray(keywords) ||
+    keywords.some((keyword) => typeof keyword !== "string")
+  ) {
+    throw new Error(`${path} must list its keywords as strings.`);
+  }
+  const topicList = (keywords as string[]).map(topicFromKeyword);
+  const invalidIndex = topicList.findIndex(
+    (topic) => !TOPIC_PATTERN.test(topic),
+  );
+  if (invalidIndex !== -1) {
+    throw new Error(
+      `${path} lists the "${keywords[invalidIndex]}" keyword, which GitHub can't take as a topic, even in lower case with dashes for spaces: a topic holds at most 50 lower case letters, digits and dashes, and starts with a letter or a digit.`,
+    );
+  }
+  const topicCount = new Set(topicList).size;
+  if (topicCount > TOPIC_COUNT_LIMIT) {
+    throw new Error(
+      `${path} lists ${topicCount} keywords, while a GitHub repository takes at most ${TOPIC_COUNT_LIMIT} topics.`,
+    );
+  }
+  return { manifest: value as PackageManifest, path };
 }
 
 function checkUniqueNames(rulesetList: RulesetFile[]): void {
@@ -154,7 +220,7 @@ function checkUniqueNames(rulesetList: RulesetFile[]): void {
 }
 
 /**
- * Reads the setup described in `directory`, without the `$schema` key of each file: `rulesets/*.json` and `repository-settings.json`, both optional, or, with `bots`, only `bots/*.json`, whose folder must exist, since `--bots` deletes the bots that have no file.
+ * Reads the setup described in `directory`, without the `$schema` key of each file: `rulesets/*.json` and `repository-settings.json`, both optional, along with the `package.json` of the folder that holds `directory`, also optional, whose description must be a string, and whose keywords must stand for at most 20 GitHub topics, as `topicFromKeyword` turns them into topics. The `repository` settings of `repository-settings.json` can't set `description`, `keywords` or `topics`, which `package.json` sets instead. With `bots`, it only reads `bots/*.json`, whose folder must exist, since `--bots` deletes the bots that have no file.
  */
 export async function readSetup(
   directory = ".github",
@@ -174,15 +240,21 @@ export async function readSetup(
       rulesetList: [],
     };
   }
-  const [rulesetFileList = [], settingsFile] = await Promise.all([
-    readJsonFolder(`${directory}/rulesets`),
-    readJsonFile(`${directory}/repository-settings.json`),
-  ]);
+  const [rulesetFileList = [], settingsFile, packageJsonFile] =
+    await Promise.all([
+      readJsonFolder(`${directory}/rulesets`),
+      readJsonFile(`${directory}/repository-settings.json`),
+      readJsonFile(join(dirname(directory), "package.json")),
+    ]);
   const rulesetList = rulesetFileList.map(toRulesetFile);
   checkUniqueNames(rulesetList);
   return {
     botList: [],
     directory,
+    packageFile:
+      packageJsonFile === undefined
+        ? undefined
+        : toPackageFile(packageJsonFile),
     repositorySettings:
       settingsFile === undefined
         ? undefined

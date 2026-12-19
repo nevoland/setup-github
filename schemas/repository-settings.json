@@ -160,10 +160,6 @@
           "type": "string",
           "description": "The name of the repository."
         },
-        "description": {
-          "type": "string",
-          "description": "A short description of the repository."
-        },
         "homepage": {
           "type": "string",
           "description": "A URL with more information about the repository."
@@ -431,9 +427,12 @@
           "type": "boolean",
           "description": "Either `true` to require contributors to sign off on web-based commits, or `false` to not require contributors to sign off on web-based commits.",
           "default": false
-        }
+        },
+        "description": false,
+        "keywords": false,
+        "topics": false
       },
-      "description": "Settings of the repository: the request body of `PATCH /repos/{owner}/{repo}`."
+      "description": "Settings of the repository: the request body of `PATCH /repos/{owner}/{repo}`, without `description`, which the `description` of `package.json` sets, nor `keywords` or `topics`, which its `keywords` set."
     },
     "variables": {
       "additionalProperties": {

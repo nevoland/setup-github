@@ -543,3 +543,118 @@ test("names the GitHub Apps of a new file by their identifier when the installat
     bypass_actors: [bypassActor],
   });
 });
+
+test("gives package.json the description of the repository, and makes its keywords stand for the topics, keeping those whose topic GitHub has", async () => {
+  const root = await createTempDirectory({
+    ".github/repository-settings.json": {
+      repository: { allow_auto_merge: true },
+    },
+    "package.json":
+      '{"name":"package","description":"Old","keywords":["State machine","cli","removed"],"license":"MIT"}',
+  });
+  const { lineList } = await pull(
+    `${root}/.github`,
+    { "GET repos/owner/name/rulesets": { body: [] } },
+    {
+      repository: {
+        allow_auto_merge: true,
+        description: "New",
+        topics: ["cli", "new", "state-machine"],
+      },
+    },
+  );
+  expect(lineList).toEqual([
+    `change: Updated ${root}/package.json from the description and topics of owner/name, changing description, keywords`,
+  ]);
+  expect(Object.entries(await readJson(`${root}/package.json`))).toEqual([
+    ["name", "package"],
+    ["description", "New"],
+    ["keywords", ["State machine", "cli", "new"]],
+    ["license", "MIT"],
+  ]);
+});
+
+test("adds a description and keywords to package.json in the order of npm's documentation, only when the repository has them", async () => {
+  const settings = { repository: { allow_auto_merge: true } };
+  const root = await createTempDirectory({
+    "described/.github/repository-settings.json": settings,
+    "described/package.json":
+      '{"name":"package","version":"1.0.0","license":"MIT"}',
+    "plain/.github/repository-settings.json": settings,
+    "plain/package.json": '{"name":"plain","license":"MIT"}',
+    "unnamed/.github/repository-settings.json": settings,
+    "unnamed/package.json": '{"license":"MIT"}',
+  });
+  const rulesetRouteMap = { "GET repos/owner/name/rulesets": { body: [] } };
+  await pull(`${root}/described/.github`, rulesetRouteMap, {
+    repository: {
+      allow_auto_merge: true,
+      description: "Package",
+      topics: ["cli"],
+    },
+  });
+  expect(
+    Object.entries(await readJson(`${root}/described/package.json`)),
+  ).toEqual([
+    ["name", "package"],
+    ["version", "1.0.0"],
+    ["description", "Package"],
+    ["keywords", ["cli"]],
+    ["license", "MIT"],
+  ]);
+  await pull(`${root}/unnamed/.github`, rulesetRouteMap, {
+    repository: { allow_auto_merge: true, topics: ["cli"] },
+  });
+  expect(
+    Object.entries(await readJson(`${root}/unnamed/package.json`)),
+  ).toEqual([
+    ["keywords", ["cli"]],
+    ["license", "MIT"],
+  ]);
+  const { lineList } = await pull(`${root}/plain/.github`, rulesetRouteMap, {
+    repository: { allow_auto_merge: true, description: null, topics: [] },
+  });
+  expect(lineList).toEqual([]);
+  expect(await readFile(`${root}/plain/package.json`, "utf8")).toBe(
+    '{"name":"plain","license":"MIT"}',
+  );
+});
+
+test("shows the diff from package.json to the description and topics of the repository in a dry run", async () => {
+  const root = await createTempDirectory({
+    ".github/repository-settings.json": {
+      repository: { allow_auto_merge: true },
+    },
+    "package.json": {
+      description: "Package",
+      keywords: ["cli", "removed"],
+      name: "package",
+    },
+  });
+  const { lineList } = await pull(
+    `${root}/.github`,
+    { "GET repos/owner/name/rulesets": { body: [] } },
+    { dryRun: true, repository: { allow_auto_merge: true } },
+  );
+  expect(lineList).toEqual([
+    `change: Would update ${root}/package.json from the description and topics of owner/name, changing description, keywords`,
+    `--- ${root}/package.json`,
+    "+++ GitHub",
+    "@@ -1,8 +1,5 @@",
+    " {",
+    '-  "description": "Package",',
+    '-  "keywords": [',
+    '-    "cli",',
+    '-    "removed"',
+    "-  ],",
+    '+  "description": "",',
+    '+  "keywords": [],',
+    '   "name": "package"',
+    " }",
+  ]);
+  expect(await readJson(`${root}/package.json`)).toEqual({
+    description: "Package",
+    keywords: ["cli", "removed"],
+    name: "package",
+  });
+});
