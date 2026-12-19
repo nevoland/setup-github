@@ -24,6 +24,8 @@ Each run makes GitHub match the files, in this order:
                                        list are deleted, even without it,
                                        apart from bot credentials
   3. Rulesets of the repository that have no file are deleted.
+  4. Classic branch protection rules are deleted, since ruleset files
+     can't describe them.
 
 With --bots, the GitHub Apps of the owner match .github/bots/<name>.json
 instead, and rulesets and settings stay as they are. Each bot gets the
@@ -45,6 +47,8 @@ With --pull, the files match GitHub instead, and GitHub stays as it is:
                                        of the README's example when missing,
                                        with every variable of the repository
                                        but bot credentials in "variables"
+Classic branch protection rules, which a run without --pull deletes, get a
+warning.
 
 Options:
   --repository <owner>/<name>   Repository to sync, instead of GH_REPO or the

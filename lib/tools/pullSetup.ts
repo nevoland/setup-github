@@ -13,6 +13,7 @@ import type {
 import { alignActual } from "./alignActual.ts";
 import { alignSettings } from "./alignSettings.ts";
 import { diffLineList } from "./diffLineList.ts";
+import { fetchBranchProtectionList } from "./fetchBranchProtectionList.ts";
 import { fetchRepositorySettings } from "./fetchRepositorySettings.ts";
 import { fetchRulesetList } from "./fetchRulesetList.ts";
 import { findAppMap } from "./findAppMap.ts";
@@ -265,7 +266,7 @@ async function applyFileChange(
  * - Deletes the ruleset files whose ruleset GitHub doesn't have.
  * - Refreshes the values of the settings that `repository-settings.json` sets, or writes the settings of the README's example when it's missing. Its `variables` take every variable of the repository, those that it lists first, apart from the credentials of bots that it doesn't list, and are added when it doesn't set them but the repository has variables.
  *
- * It never writes bot files, and files that already match aren't rewritten. A dry run writes nothing, and reports each file that would change, with its diff.
+ * It never writes bot files, and files that already match aren't rewritten. A dry run writes nothing, and reports each file that would change, with its diff. Since ruleset files can't describe classic branch protection rules, it warns about each one that the repository has, which `pushSetup` deletes.
  */
 export async function pullSetup({
   dryRun,
@@ -275,7 +276,10 @@ export async function pullSetup({
   setup,
   target,
 }: Session): Promise<void> {
-  const gitHubRulesetList = await fetchRulesetList(github, target);
+  const [gitHubRulesetList, branchProtectionList] = await Promise.all([
+    fetchRulesetList(github, target),
+    fetchBranchProtectionList(github, target),
+  ]);
   const appMap = await findAppMap({
     github,
     rulesetList: setup.rulesetList,
@@ -337,4 +341,9 @@ export async function pullSetup({
       .toSorted((first, second) => (first.path < second.path ? -1 : 1)),
     (change) => applyFileChange(change, { dryRun, reporter, target, version }),
   );
+  branchProtectionList.forEach(({ branch }) => {
+    reporter.warn(
+      `The ${branch} branch of ${target.fullName} has a classic branch protection rule, which ruleset files can't describe: setup-github without --pull deletes it, so first describe what it enforces in a ruleset file (setup-github --dry-run shows the rule)`,
+    );
+  });
 }

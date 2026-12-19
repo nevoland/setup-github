@@ -103,6 +103,7 @@ async function pull(
 ) {
   const { fetch, requestList } = createFakeFetch({
     ...createVariableRouteMap(),
+    "GET repos/owner/name/branches": { body: [] },
     ...routes,
   });
   const { lineList, reporter } = createRecordingReporter();
@@ -218,6 +219,33 @@ test("shows what a dry run would write, with the diff from each file to GitHub, 
   );
 });
 
+test("warns about each classic branch protection rule, which ruleset files can't describe", async () => {
+  const directory = await createTempDirectory(fileMap);
+  const classicRouteMap: Record<string, FakeRoute> = {
+    ...routeMap,
+    "GET repos/owner/name/branches": {
+      body: [{ name: "main" }, { name: "rulesets-only" }],
+    },
+    "GET repos/owner/name/branches/main/protection": {
+      body: { enforce_admins: { enabled: false } },
+    },
+  };
+  const warning =
+    "warn: The main branch of owner/name has a classic branch protection rule, which ruleset files can't describe: setup-github without --pull deletes it, so first describe what it enforces in a ruleset file (setup-github --dry-run shows the rule)";
+  const dryRun = await pull(directory, classicRouteMap, { dryRun: true });
+  expect(dryRun.lineList.filter((line) => line.startsWith("warn: "))).toEqual([
+    warning,
+  ]);
+  const { lineList, requestList } = await pull(directory, classicRouteMap);
+  expect(changeList(requestList)).toEqual([]);
+  expect(lineList.filter((line) => !line.startsWith("change: "))).toEqual([
+    warning,
+  ]);
+  expect(await pull(directory, classicRouteMap)).toMatchObject({
+    lineList: [warning],
+  });
+});
+
 test("updates the settings that repository-settings.json sets, and no others", async () => {
   const directory = await createTempDirectory({
     "repository-settings.json":
@@ -233,6 +261,7 @@ test("updates the settings that repository-settings.json sets, and no others", a
   ]);
   expect(requestList.map(({ path }) => path)).toEqual([
     "repos/owner/name/rulesets",
+    "repos/owner/name/branches",
     "repos/owner/name/vulnerability-alerts",
     "repos/owner/name/pages",
     "repos/owner/name/actions/variables",

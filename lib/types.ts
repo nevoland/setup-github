@@ -35,6 +35,17 @@ export interface GitHubRuleset {
 }
 
 /**
+ * A classic branch protection rule of the repository, which ruleset files can't describe, with the branch it protects.
+ */
+export interface BranchProtection {
+  branch: string;
+  /**
+   * The rule as GitHub returns it, such as `{ "enforce_admins": { "enabled": true, "url": "…" } }`.
+   */
+  rule: Record<string, unknown>;
+}
+
+/**
  * The content of a bot file: a GitHub App manifest, whose strings may hold the `{owner}` placeholder.
  */
 export interface BotManifest {
