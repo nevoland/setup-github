@@ -98,6 +98,8 @@ A bypass actor may name a GitHub App by its slug, with `actor_slug`, instead of 
 
 Before sending the ruleset to GitHub, `setup-github` replaces the slug with the identifier of the app. A slug names one app across GitHub, since app names are unique: an app created again under the same name keeps its slug, but gets a new identifier, so run `setup-github` again to update the rulesets that name it. The app has to exist first, created with `--bots` for a bot of the owner, and GitHub only shows a private app to the accounts that manage it, such as the owners of an organization.
 
+The ruleset files are the only source of truth for the protection of the repository. A repository may also hold [classic branch protection rules](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches), which GitHub applies along with its rulesets, so that a leftover one adds restrictions that no file shows, such as pushes restricted to admins, or a required approval that no bot can bypass. Ruleset files can't describe these rules, so each run deletes them, and `--pull` warns about them. Before the first run, move what they enforce to ruleset files: `--dry-run` shows the content of each one.
+
 ### Bots
 
 Each `.github/bots/<name>.json` file describes a bot: the [manifest of a GitHub App](https://docs.github.com/en/apps/sharing-github-apps/registering-a-github-app-from-a-manifest) owned by the repository's owner. Only `setup-github --bots` reads these files, which list every bot of the owner, so keep them in one repository of your choice, such as `<owner>/<owner>`, with a script that runs `setup-github --bots`. Their strings may hold the `{owner}` placeholder, and `setup-github` sets their `redirect_url` itself. An app may take the name of its owner, which no other account can give an app, as in this file, whose bot shows as `<owner>[bot]`:
@@ -180,10 +182,11 @@ Each run makes GitHub match the files, in this order:
 1. Rulesets: created, or replaced when they differ from their file.
 2. Repository settings: applied when they differ from the current ones.
 3. Rulesets of the repository that have no file: deleted.
+4. Classic branch protection rules: deleted.
 
-That way, required checks exist before auto-merge turns on, and no ruleset goes away before its replacement is in place. Before any change, it finds the GitHub App that each `actor_slug` names, and stops when one is missing.
+That way, required checks exist before auto-merge turns on, and no ruleset or classic branch protection rule goes away before its replacement is in place. Before any change, it finds the GitHub App that each `actor_slug` names, and stops when one is missing.
 
-Only the keys that a file sets are compared, so the fields that GitHub adds, such as `id` or `_links`, don't count as differences, and settings that `repository-settings.json` doesn't mention stay as they are. Each ruleset that the repository holds without a file is deleted, including one created on github.com, so describe every ruleset in a file, as `--pull` does. Rulesets inherited from the organization stay as they are. Likewise, when `repository-settings.json` exists, each variable of the repository that it doesn't list is deleted, even when it doesn't set `variables`, apart from the credentials of bots, and the variables of the organization stay as they are. Only `--bots` deletes GitHub Apps and the credentials of bots, since every repository of the owner shares them. Dependabot security updates that are already on aren't turned on again, which would wake a paused Dependabot.
+Only the keys that a file sets are compared, so the fields that GitHub adds, such as `id` or `_links`, don't count as differences, and settings that `repository-settings.json` doesn't mention stay as they are. Each ruleset that the repository holds without a file is deleted, including one created on github.com, so describe every ruleset in a file, as `--pull` does. Rulesets inherited from the organization stay as they are. Each classic branch protection rule of the repository is deleted too, since ruleset files can't describe it (see [Rulesets](#rulesets)). Likewise, when `repository-settings.json` exists, each variable of the repository that it doesn't list is deleted, even when it doesn't set `variables`, apart from the credentials of bots, and the variables of the organization stay as they are. Only `--bots` deletes GitHub Apps and the credentials of bots, since every repository of the owner shares them. Dependabot security updates that are already on aren't turned on again, which would wake a paused Dependabot.
 
 ### Dry run
 
@@ -204,7 +207,7 @@ Would update the reviews ruleset from .github/rulesets/reviews.json, changing ru
        }
 ```
 
-The diff compares what a run compares: GitHub's side only keeps the keys that the file sets, in the file's order, and array items pair up whatever their order, so that only what a run would change shows up. Both sides are rendered as indented JSON, so line numbers count lines of that rendering, not of the file. A ruleset to create shows its whole file, and a ruleset to delete shows its content on GitHub, ready to save as a file. `repository-settings.json` shows as a whole, with `vulnerability_alerts` and `automated_security_fixes` as `true` or `false`, without `pages` when GitHub Pages is off, and with every variable of the repository in `variables`, apart from the credentials of bots that the file doesn't list, so that the variables to delete show as removed lines.
+The diff compares what a run compares: GitHub's side only keeps the keys that the file sets, in the file's order, and array items pair up whatever their order, so that only what a run would change shows up. Both sides are rendered as indented JSON, so line numbers count lines of that rendering, not of the file. A ruleset to create shows its whole file, and a ruleset to delete shows its content on GitHub, ready to save as a file. A classic branch protection rule to delete shows its content on GitHub, without the links to other endpoints that GitHub adds to it. `repository-settings.json` shows as a whole, with `vulnerability_alerts` and `automated_security_fixes` as `true` or `false`, without `pages` when GitHub Pages is off, and with every variable of the repository in `variables`, apart from the credentials of bots that the file doesn't list, so that the variables to delete show as removed lines.
 
 In a terminal, diffs are in the colors of `git diff`, unless the `NO_COLOR` environment variable is set.
 
@@ -218,6 +221,8 @@ With `--pull`, `setup-github` makes the files match GitHub instead, and GitHub s
 
 - Rulesets: each ruleset of the repository is written whole to the file that describes it, with the keys and array items of the file first, in its order. A ruleset without a file goes to a new one named after it, such as `.github/rulesets/main.json`, followed by `-2`, `-3`… when that name is taken. A bypass actor that is a GitHub App keeps the `actor_slug` that its file gives it. In a new file, an app that another file names by `actor_slug`, or that the organization installed, is named by its slug, and other apps by their `actor_id`. Each ruleset file whose ruleset the repository doesn't have is deleted. Rulesets inherited from the organization aren't written.
 - Repository settings: the settings that `repository-settings.json` sets take GitHub's values, and settings that it doesn't mention stay out of it. When it's missing, it's created with the settings of the example above. It leaves out `pages` when GitHub Pages is off. Its `variables` list every variable of the repository, those that it lists first, apart from the credentials of bots that it doesn't list, and are added to it when the repository has variables.
+
+Ruleset files can't describe classic branch protection rules, so `--pull` warns about each one that the repository holds, which a run without `--pull` deletes (see [Rulesets](#rulesets)).
 
 Bot files are never written, so `--pull` doesn't go with `--bots`.
 

@@ -70,6 +70,7 @@ async function sync(
     },
     ...botRouteMap,
     ...createVariableRouteMap(),
+    "GET repos/owner/name/branches": { body: [] },
     ...routeMap,
   });
   const { lineList, reporter } = createRecordingReporter();
@@ -84,9 +85,14 @@ async function sync(
   return { changed, directory, lineList, requestList };
 }
 
-test("syncs rulesets and settings in order, then deletes the rulesets without a file", async () => {
+test("syncs rulesets and settings in order, then deletes the rulesets without a file and the classic branch protection rules", async () => {
   const { changed, directory, lineList, requestList } = await sync({
+    "DELETE repos/owner/name/branches/main/protection": { status: 204 },
     "DELETE repos/owner/name/rulesets/9": { status: 204 },
+    "GET repos/owner/name/branches": { body: [{ name: "main" }] },
+    "GET repos/owner/name/branches/main/protection": {
+      body: { enforce_admins: { enabled: false } },
+    },
     "GET repos/owner/name/rulesets": {
       body: [{ id: 9, name: "old", source_type: "Repository" }],
     },
@@ -100,6 +106,7 @@ test("syncs rulesets and settings in order, then deletes the rulesets without a 
     "POST repos/owner/name/rulesets",
     "PATCH repos/owner/name",
     "DELETE repos/owner/name/rulesets/9",
+    "DELETE repos/owner/name/branches/main/protection",
   ]);
   const appLookup = requestList.findIndex(
     ({ path }) => path === "apps/owner-bot",
@@ -123,6 +130,7 @@ test("syncs rulesets and settings in order, then deletes the rulesets without a 
     `change: Created the reviews ruleset from ${directory}/rulesets/reviews.json`,
     "change: Set allow_auto_merge to true",
     `change: Deleted the old ruleset, which has no file in ${directory}/rulesets`,
+    "change: Deleted the classic branch protection rule of the main branch, which ruleset files can't describe",
   ]);
 });
 
@@ -148,6 +156,12 @@ test("stops before any change when a ruleset names a GitHub App that can't be fo
 test("says so when everything already matches", async () => {
   const { changed, directory, lineList, requestList } = await sync(
     {
+      // Protected by the rulesets only
+      "GET repos/owner/name/branches": { body: [{ name: "main" }] },
+      "GET repos/owner/name/branches/main/protection": {
+        body: { message: "Branch not protected" },
+        status: 404,
+      },
       "GET repos/owner/name/rulesets": {
         body: [
           { id: 1, name: "main", source_type: "Repository" },
@@ -187,6 +201,13 @@ test("needs admin access to the repository", async () => {
 test("shows what a dry run would change, with GET requests only", async () => {
   const { changed, directory, lineList, requestList } = await sync(
     {
+      "GET repos/owner/name/branches": { body: [{ name: "main" }] },
+      "GET repos/owner/name/branches/main/protection": {
+        body: {
+          enforce_admins: { enabled: false, url: "https://api.test" },
+          url: "https://api.test",
+        },
+      },
       "GET repos/owner/name/rulesets": {
         body: [{ id: 9, name: "old", source_type: "Repository" }],
       },
@@ -213,6 +234,7 @@ test("shows what a dry run would change, with GET requests only", async () => {
     `change: Would create the reviews ruleset from ${directory}/rulesets/reviews.json`,
     `change: Would update the settings of owner/name from ${directory}/repository-settings.json`,
     deletion,
+    "change: Would delete the classic branch protection rule of the main branch, which ruleset files can't describe",
     "info: Nothing changed: run setup-github without --dry-run to make these changes",
   ]);
   expect(lineList).toContain('+      "actor_id": 42,');
@@ -249,6 +271,7 @@ test("pulls the files from GitHub, after which a run finds nothing to change", a
     ...createVariableRouteMap({
       PACKAGE_REGISTRY: "https://registry.npmjs.org",
     }),
+    "GET repos/owner/name/branches": { body: [] },
     "GET repos/owner/name/rulesets": {
       body: [
         { id: 1, name: "main", source_type: "Repository" },
