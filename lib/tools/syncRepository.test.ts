@@ -271,14 +271,16 @@ test("shows in a dry run that the topics go away when package.json has no keywor
   expect(changeList(requestList)).toEqual([]);
   expect(lineList).toEqual([
     `info: Comparing owner/name with ${directory} (dry run: nothing changes)`,
-    `change: Would update the topics of owner/name from ${root}/package.json, removing cli`,
+    `change: Would update the topics of owner/name from ${root}/package.json`,
     "--- GitHub",
     `+++ ${root}/package.json`,
-    "@@ -1,3 +1,1 @@",
-    "-[",
-    '-  "cli"',
-    "-]",
-    "+[]",
+    "@@ -1,5 +1,1 @@",
+    "-{",
+    '-  "keywords": [',
+    '-    "cli"',
+    "-  ]",
+    "-}",
+    "+{}",
     "info: Nothing changed: run setup-github without --dry-run to make these changes",
   ]);
 });

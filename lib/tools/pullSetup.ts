@@ -4,7 +4,6 @@ import type {
   App,
   GitHubRuleset,
   PackageFile,
-  PackageManifest,
   Reporter,
   RepositoryAbout,
   RepositorySettings,
@@ -22,11 +21,11 @@ import { fetchRepositorySettings } from "./fetchRepositorySettings.ts";
 import { fetchRulesetList } from "./fetchRulesetList.ts";
 import { findAppMap } from "./findAppMap.ts";
 import { mapInSequence } from "./mapInSequence.ts";
+import { packageManifestFromAbout } from "./packageManifestFromAbout.ts";
 import { readVersion } from "./readVersion.ts";
 import { rulesetFromGitHub } from "./rulesetFromGitHub.ts";
 import { schemaUrl } from "./schemaUrl.ts";
 import { slugify } from "./slugify.ts";
-import { topicFromKeyword } from "./topicFromKeyword.ts";
 import { writeJsonFile } from "./writeJsonFile.ts";
 
 /**
@@ -208,59 +207,15 @@ function rulesetChangeList(
 }
 
 /**
- * Keys of `package.json` that a pull may add, after the keys that precede them, in the order of npm's documentation.
- */
-const PACKAGE_KEY_LIST = ["name", "version", "description", "keywords"];
-
-/**
- * Returns `manifest` with `value` in `key`, in its place when `manifest` has it, or else after the closest key that precedes it in `PACKAGE_KEY_LIST`, or else first.
- */
-function withPackageField(
-  manifest: PackageManifest,
-  key: string,
-  value: unknown,
-): PackageManifest {
-  if (Object.hasOwn(manifest, key)) {
-    return { ...manifest, [key]: value };
-  }
-  const previousKey = PACKAGE_KEY_LIST.slice(
-    0,
-    PACKAGE_KEY_LIST.indexOf(key),
-  ).findLast((name) => Object.hasOwn(manifest, name));
-  return previousKey === undefined
-    ? { [key]: value, ...manifest }
-    : Object.fromEntries(
-        Object.entries(manifest).flatMap((entry) =>
-          entry[0] === previousKey ? [entry, [key, value]] : [entry],
-        ),
-      );
-}
-
-/**
- * Returns the change of `package.json` that gives it the description of the repository, and makes its keywords stand for the topics of the repository: its keywords whose topic GitHub has, in their order, as `topicFromKeyword` turns them into topics, then the other topics. It keeps `description` and `keywords` even when the repository has no description or topics, and only adds them when it has some.
+ * Returns the change of `package.json` that gives it the description and topics of the repository, as `packageManifestFromAbout` does.
  */
 function packageChange(
   { manifest, path }: PackageFile,
-  { description, topicList }: RepositoryAbout,
+  about: RepositoryAbout,
   target: Target,
 ): FileChange {
-  const keptList = (manifest.keywords ?? []).filter((keyword) =>
-    topicList.includes(topicFromKeyword(keyword)),
-  );
-  const keptTopicList = keptList.map(topicFromKeyword);
-  const keywordList = [
-    ...keptList,
-    ...topicList.filter((topic) => !keptTopicList.includes(topic)),
-  ];
-  const describedManifest =
-    manifest.description === undefined && description === ""
-      ? manifest
-      : withPackageField(manifest, "description", description);
   return {
-    after:
-      manifest.keywords === undefined && keywordList.length === 0
-        ? describedManifest
-        : withPackageField(describedManifest, "keywords", keywordList),
+    after: packageManifestFromAbout(manifest, about),
     before: manifest,
     label: `description and topics of ${target.fullName}`,
     path,

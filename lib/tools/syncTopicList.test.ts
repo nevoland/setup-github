@@ -11,7 +11,6 @@ import { syncTopicList } from "./syncTopicList.ts";
 async function sync(
   topicList: readonly string[],
   currentList: readonly string[],
-  dryRun = false,
 ) {
   const { fetch, requestList } = createFakeFetch({
     "PUT repos/owner/name/topics": { body: { names: [] } },
@@ -19,11 +18,9 @@ async function sync(
   const { lineList, reporter } = createRecordingReporter();
   await syncTopicList({
     currentList,
-    dryRun,
     github: createGitHub({
       apiUrl: "https://api.test",
       fetch,
-      readOnly: dryRun,
       serverUrl: "https://github.test",
       token: "token",
     }),
@@ -71,26 +68,5 @@ test("removes every topic without topics to set", async () => {
   expect(requestList.at(-1)?.body).toEqual({ names: [] });
   expect(lineList).toEqual([
     "change: Updated the topics from package.json, removing cli",
-  ]);
-});
-
-test("shows the diff from GitHub's topics to those of the file in a dry run", async () => {
-  const { lineList, requestList } = await sync(
-    ["github", "cli"],
-    ["old", "cli"],
-    true,
-  );
-  expect(changeList(requestList)).toEqual([]);
-  expect(lineList).toEqual([
-    "change: Would update the topics of owner/name from package.json, adding github, removing old",
-    "--- GitHub",
-    "+++ package.json",
-    "@@ -1,4 +1,4 @@",
-    " [",
-    '-  "cli",',
-    '-  "old"',
-    '+  "github",',
-    '+  "cli"',
-    " ]",
   ]);
 });

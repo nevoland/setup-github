@@ -1,6 +1,4 @@
 import type { GitHub, Reporter, Target } from "../types.ts";
-import { alignActual } from "./alignActual.ts";
-import { diffLineList } from "./diffLineList.ts";
 import { matches } from "./matches.ts";
 
 export interface TopicListSync {
@@ -8,13 +6,9 @@ export interface TopicListSync {
    * The topics of the repository, as GitHub returns them in its `topics`.
    */
   currentList: readonly string[];
-  /**
-   * Replaces no topic, and reports the diff between GitHub's topics and those of the file instead.
-   */
-  dryRun?: boolean;
   github: GitHub;
   /**
-   * Path of the file that sets the topics, which labels its side of the diff.
+   * Path of the file that sets the topics, which the report of the change names.
    */
   path: string;
   reporter: Reporter;
@@ -35,11 +29,10 @@ function sentenceList(nameList: readonly string[]): string {
 }
 
 /**
- * Replaces the topics of the repository with those of `topicList` when they differ, whatever their order, and names the topics it adds and removes. With an empty `topicList`, it removes every topic. A dry run replaces none, and reports the diff between GitHub's topics and those of the file instead.
+ * Replaces the topics of the repository with those of `topicList` when they differ, whatever their order, and names the topics it adds and removes. With an empty `topicList`, it removes every topic.
  */
 export async function syncTopicList({
   currentList,
-  dryRun = false,
   github,
   path,
   reporter,
@@ -62,19 +55,6 @@ export async function syncTopicList({
       ? []
       : [`removing ${sentenceList(removedList)}`]),
   ].join(", ");
-  if (dryRun) {
-    reporter.change(
-      `Would update the topics of ${target.fullName} from ${path}, ${changes}`,
-      diffLineList({
-        after: { label: path, value: expectedList },
-        before: {
-          label: "GitHub",
-          value: alignActual(currentList, expectedList),
-        },
-      }),
-    );
-    return;
-  }
   await github.request("PUT", `repos/${target.fullName}/topics`, {
     names: expectedList,
   });
